@@ -508,6 +508,7 @@ test("une finale attend la dernière tentative comptabilisée de chaque finalist
     assert.equal((await store.advance()).status, "open");
     now += RECONNECT_MS;
     await store.updateAttempt(last.id, rival.id, null, "tick");
+    assert.equal((await db.query("SELECT status FROM weekly_tournaments WHERE id = $1", [calendar.id])).rows[0].status, "finished");
     const [closed, concurrent] = await Promise.all([store.advance(), store.advance()]);
     assert.equal(closed.status, "finished");
     assert.equal(concurrent.status, "finished");

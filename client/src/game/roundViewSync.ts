@@ -11,6 +11,7 @@ export type RoundView = {
   remainingMs: number | null;
   playerIds: string[];
   leaderIds?: string[];
+  personalScore?: { total: number; rank: number };
   variants?: GameVariants;
   isUnranked?: true;
   anonymousProfiles?: GameState["anonymousProfiles"];
@@ -40,7 +41,7 @@ export function roundPacket(game: number, sequence: number, view: RoundView, bas
   const previous = base?.view;
   if (!base || previous?.phase !== "playing" || view.phase !== "playing" ||
       previous.roundNumber !== view.roundNumber || previous.clockVersion !== view.clockVersion ||
-      !sameValue(previous.playerIds, view.playerIds) || !sameValue(previous.leaderIds, view.leaderIds) ||
+      !sameValue(previous.personalScore, view.personalScore) || !sameValue(previous.playerIds, view.playerIds) || !sameValue(previous.leaderIds, view.leaderIds) ||
       !sameValue(previous.variants, view.variants) || previous.isUnranked !== view.isUnranked ||
       !sameValue(previous.anonymousProfiles, view.anonymousProfiles)) return full;
 

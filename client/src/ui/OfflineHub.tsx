@@ -61,13 +61,14 @@ type Props = {
   publish: (table: OfflineTable, signal: AbortSignal) => Promise<((latest: GameState | null) => void) | undefined>;
   onLegacyGame: (legacy: boolean) => void;
   endGameRef: RefObject<(() => Promise<boolean>) | null>;
+  onPersonalStats: (summary: string) => void;
   onRequestLeave: (action: () => Promise<boolean>) => void;
   playSound: PlayGameSound;
   playCue: PlayAudioCue;
   vibrate: PlayHaptic;
 };
 
-export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, publish, onLegacyGame, endGameRef, onRequestLeave, playSound, playCue, vibrate }: Props) {
+export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, publish, onLegacyGame, endGameRef, onPersonalStats, onRequestLeave, playSound, playCue, vibrate }: Props) {
   const theme = usePersonalTheme();
   const [hub, setHub] = useState(initial.hub);
   const [game, setGame] = useState(() => restoreGame(initial));
@@ -213,7 +214,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   const storageNotice = storageError && <p className="home-notice" role="alert">Impossible d’enregistrer la table sur cet appareil.</p>;
   if (game) {
     const inGameSettings = <>{settings}{storageNotice}</>;
-    return <RoundScreen gameUiVersion={hub.gameUiVersion} key={hub.gameNumber} hubId={hub.id} gameNumber={hub.gameNumber} hostId={owner.id} playerId={owner.id}
+    return <RoundScreen onPersonalStats={onPersonalStats} gameUiVersion={hub.gameUiVersion} key={hub.gameNumber} hubId={hub.id} gameNumber={hub.gameNumber} hostId={owner.id} playerId={owner.id}
       deadline={game.phaseDeadline ?? 0} members={hub.players} botDifficulty={hub.botDifficulty}
       roundOptions={hub} onToggleRoundOption={(option) => {
         if (option === "botDifficulty") cycleDifficulty();

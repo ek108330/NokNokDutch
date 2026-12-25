@@ -110,12 +110,14 @@ test("le bouton quitter donne l’administration au premier humain connecté apr
     const card = await drawnCard(last).getAttribute("aria-label");
     expect(card).toMatch(/^Carte tirée, /);
     await (await openSettings(host)).getByRole("button", { name: "Quitter la table", exact: true }).click();
+    await expect(host.getByText(/Bilan provisoire · Manche 1 · 0 pts/)).toBeVisible();
+    await host.screenshot({ path: testInfo.outputPath("bilan-depart.png") });
     await resolveTableDeparture(host);
     await expect(host.getByText(`${guestName("BobDepart")} a repris la table.`)).toBeVisible();
     const management = await openManagement(successor);
     await expect(management.getByRole("button", { name: `Retirer ${guestName("ChloeDepart")}` })).toBeVisible();
     await successor.screenshot({ path: testInfo.outputPath("admin-transmise-au-joueur.png") });
-    await host.locator(".hub-item").filter({ hasText: `Hub de ${guestName("AliceDepart")}` }).getByRole("button", { name: "Rejoindre" }).click();
+    await host.locator(".hub-item").filter({ hasText: `Hub de ${guestName("BobDepart")}` }).getByRole("button", { name: "Rejoindre" }).click();
     await expect(host.locator(".position-bottom .player-name-text")).toHaveText(`${guestName("AliceDepart")}`);
     await expect(host.locator(".position-bottom .playing-card.face-down")).toHaveCount(4);
     const returningSettings = await openSettings(host);

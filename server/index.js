@@ -618,10 +618,10 @@ async function processAutomaticAdmissions(hub) {
   }
 }
 
-async function seatFriend(socket, hub, identity, rating, friendHostId, approved = false) {
+async function seatFriend(socket, hub, identity, rating, friendHostId, approved = false, returnToken) {
   if (socket.data.offlineMode) return false;
   const result = joinHub(hub.id, socket.id, identity.pseudo, identity.id, identity.avatarStyle,
-    rating, approved, undefined, friendHostId, true, identity);
+    rating, approved, returnToken, friendHostId, true, identity);
   if (!result) return false;
   const { replacedBot, botIndex, session } = result;
   const player = findPlayerHub(socket.id).player;
@@ -631,7 +631,7 @@ async function seatFriend(socket, hub, identity, rating, friendHostId, approved 
       else await matchStore.addSeat(matchId(hub), player);
     }
   } catch (error) {
-    undoJoiningSeat(hub, player.id, replacedBot, botIndex);
+    undoJoiningSeat(hub, player.id, replacedBot, botIndex, player.connectionVersion > 1);
     throw error;
   }
   privateRequests.delete(socket.id);
@@ -780,7 +780,7 @@ async function decideFriendInvitation(socket, request) {
     const foundSeat = activeMatch === checkedMatch ? alreadyPlayed : activeMatch && await matchStore.hasSeat(activeMatch, identity.id);
     if (!socket.connected || !socket.data.presencePublished || friendInvitations.get(id) !== invite || !availableInvitationHub(invite)) return unavailable;
     const existing = findAccountHub(identity.id);
-    if (foundSeat || !friends.has(identity.id) || (existing?.hub.gameStarted && !existing.hub.gameFinished) ||
+    if ((foundSeat && !returningPlayer(hub, identity)) || !friends.has(identity.id) || (existing?.hub.gameStarted && !existing.hub.gameFinished) ||
         (existing?.player.connected && existing.player.socketId !== socket.id) ||
         hub.players.some(({ accountId }) => accountId === identity.id)) {
       closeInvitation(id);
@@ -1141,10 +1141,10 @@ io.on("connection", (socket) => {
       if (hub?.isFriendsOnly && !returning && friendHostId !== hub.hostId) {
         return socket.emit("hub:error", "Ce Hub est réservé aux amis de l’hôte.");
       }
-      if (fullWithBot && !hub.isPrivate && friendHostId === hub.hostId &&
-          !findPlayerHub(socket.id) && !findAccountHub(identity.id)) {
-        const joined = await withHubSeats(hub, () => socket.connected && !findPlayerHub(socket.id) && !findAccountHub(identity.id) &&
-          seatFriend(socket, hub, identity, rating, friendHostId));
+      if (fullWithBot && (returning || (!hub.isPrivate && friendHostId === hub.hostId)) &&
+          !findPlayerHub(socket.id) && (!identity.id || !findAccountHub(identity.id))) {
+        const joined = await withHubSeats(hub, () => socket.connected && !findPlayerHub(socket.id) && (!identity.id || !findAccountHub(identity.id)) &&
+          seatFriend(socket, hub, identity, rating, friendHostId, false, returnToken));
         if (joined) return;
       }
       if (socket.data.offlineMode) return;

@@ -778,6 +778,7 @@ function createTournamentStore(db, { schedule, preview, publicFrom, newCalendarF
       return { status, result, updates, rescueAt: status === "official" && !row.official ? validatedAt : undefined };
     });
     if (outcome.updates) publish([outcome.updates]);
+    if (stored.phase === 2 && outcome.status === "official") await advance();
     if (outcome.rescueAt !== undefined) await settleValidatedRescue(outcome.rescueAt);
     return { status: outcome.status, result: outcome.result };
   }
@@ -905,6 +906,7 @@ function createTournamentStore(db, { schedule, preview, publicFrom, newCalendarF
     publish(phaseUpdates);
     if (output) publish([output]);
     if (creditedAccounts.length) onRatings(creditedAccounts);
+    if (reference.phase === 2 && output?.status && output.status !== "active") await advance();
     if (transition) onUpdate();
     if (rescueAt !== undefined) await settleValidatedRescue(rescueAt);
     return output;

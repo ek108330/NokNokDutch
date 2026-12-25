@@ -9,6 +9,16 @@ const {
   canContinueAlone,
 } = require("./hubManager");
 
+test("le nom suit le nouvel hôte et distingue les homonymes", () => {
+  const first = createHub("one", "Julie", "a");
+  const second = createHub("two", "Julie", "b");
+  const third = createHub("three", "Paul", "c");
+  joinHub(third.hub.id, "four", "Julie", "d");
+  removePlayer("three");
+  assert.deepEqual([first, second].map(({ hub }) => hub.name), ["Hub de Julie", "Hub de Julie 2"]);
+  assert.equal(getHub(third.hub.id).name, "Hub de Julie 3");
+});
+
 test.afterEach(() => {
   for (const hub of listHubs()) {
     for (const player of [...hub.players].reverse()) removeSeat(hub, player);

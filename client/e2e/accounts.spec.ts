@@ -1705,6 +1705,13 @@ test("sept invitations restent valides en jeu et les acceptations concurrentes s
     host.socket.emit("hub:round-results", { hubId: hub.id, gameNumber: 1, roundNumber: 1 });
     await expect.poll(() => hub.players.filter(({ waitingForBot, isBot }) => waitingForBot || isBot).length).toBe(0);
     expect(hub.players).toHaveLength(6);
+    const originalSeat = hub.players.find(({ accountId }) => accountId === first.id)!.id;
+    first.socket.emit("hub:leave", {});
+    await expect.poll(() => hub.players.length).toBe(5);
+    expect(await host.socket.timeout(5_000).emitWithAck("hub:invite-friends", { hubId: hub.id, ids: [first.id] })).toEqual({});
+    await expect.poll(() => first.invitations.length).toBe(3);
+    expect(await accept({ ...first, invitations: first.invitations.slice(2) })).toEqual({});
+    await expect.poll(() => hub.players.find(({ accountId }) => accountId === first.id)?.id).toBe(originalSeat);
     first.socket.emit("hub:leave", {});
     await expect.poll(() => hub.players.length).toBe(5);
     expect(cancelled.invitations).toHaveLength(1);
@@ -1955,6 +1962,7 @@ test("les invitations et demandes suivent le Hub lors du transfert et les modale
     await showHubOptions(successor, false);
     await expect(successorSetting("6 cartes")).toHaveAttribute("aria-pressed", "true");
     await expect(successorSetting("6 cartes")).toBeEnabled();
+    await expect(successor.locator("#lobby-title")).toHaveText("Hub de NouvelHote");
     const cancel = successorSetting("Annuler");
     expect((await game(successor).boundingBox())!.width).toBeGreaterThan(2 * (await cancel.boundingBox())!.width);
     await expect(cancel).toHaveCSS("background-color", "rgb(145, 59, 54)");
@@ -1966,6 +1974,7 @@ test("les invitations et demandes suivent le Hub lors du transfert et les modale
     await expect(modal).toContainText("HoteTransfert");
     for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await successor.setViewportSize(viewport);
+      await expect(successor.locator('[style*="--hub-viewport-height"]')).toHaveCSS("--hub-viewport-height", `${viewport.height}px`);
       await expectScreenFits(successor);
       await successor.screenshot({ path: testInfo.outputPath(`hub-administrateur-${viewport.width}.png`) });
     }

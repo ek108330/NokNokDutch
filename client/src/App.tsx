@@ -121,6 +121,7 @@ function App() {
   const leaveTableDialog = useRef<HTMLDialogElement>(null);
   const leaveTableAction = useRef<() => Promise<boolean>>(null);
   const [leavingTable, setLeavingTable] = useState(false);
+  const [personalStats, setPersonalStats] = useState("");
   const [leaveTableError, setLeaveTableError] = useState("");
   const themeDialog = useRef<HTMLDialogElement>(null);
   const [pendingAdmission, setPendingAdmission] = useState<{ hubId: string; status: "waiting" | "capacity" | "next-round" } | null>(null);
@@ -1168,8 +1169,10 @@ function App() {
   } : undefined;
 
   function canJoinHub(hub: HubListing) {
-    const canReplaceBot = "hasBot" in hub && !!account && (hub.status === "full" || hub.status === "finished") &&
-      hub.hasBot && friends.data?.friends.some(({ id }) => id === hub.hostAccountId);
+    const canReplaceBot = "hasBot" in hub && hub.hasBot && (
+      (hub.status === "full" && !!readHubReturnToken(hub.id)) ||
+      (!!account && (hub.status === "full" || hub.status === "finished") &&
+        friends.data?.friends.some(({ id }) => id === hub.hostAccountId)));
     return networkReady && !pendingAdmission && !!homeIdentity &&
       (!hub.isFriendsOnly || !!account || !!readHubReturnToken(hub.id)) &&
       (canReplaceBot || hub.status === "waiting" || (hub.status === "in-progress" && (!hub.isPrivate || !!readHubReturnToken(hub.id))));
@@ -1196,7 +1199,7 @@ function App() {
     if (path === "/" && offlineTable) return deferScreen(<OfflineHub initial={offlineTable} online={networkReady}
       onClose={() => { setOfflineTable(undefined); setOfflineScene("menu"); }} onScene={setOfflineScene}
       playSound={playSound} playCue={playCue} vibrate={vibrate} settings={settings} navigate={navigate} publish={publishOffline}
-      onLegacyGame={setLegacyOffline} endGameRef={offlineEndGame} onRequestLeave={requestTableDeparture} />);
+      onLegacyGame={setLegacyOffline} endGameRef={offlineEndGame} onPersonalStats={setPersonalStats} onRequestLeave={requestTableDeparture} />);
     if (path === tournamentPath) {
       if (tournamentAccount && canEnterTournament) return deferScreen(<TournamentScreen key={tournamentAccount.id}
         account={tournamentAccount} connected={networkReady} android={isAndroid}
@@ -1258,7 +1261,7 @@ function App() {
       }
 
       return deferScreen(
-        <RoundScreen gameUiVersion={currentHub.gameUiVersion}
+        <RoundScreen onPersonalStats={setPersonalStats} gameUiVersion={currentHub.gameUiVersion}
           key={`${currentHub.id}:${currentHub.gameNumber}`}
           hubId={currentHub.id}
           gameNumber={currentHub.gameNumber}
@@ -1497,7 +1500,7 @@ function App() {
         onCancel={(event) => { if (leavingTable) event.preventDefault(); }}
         onClose={() => { leaveTableAction.current = null; }}>
         <InterruptConfirmation titleId="leave-table-title" heading="Quitter la table ?" confirmLabel="Confirmer le départ"
-          description="Tu sortiras de la table en cours." pending={leavingTable} error={leaveTableError}
+          description={personalStats || "Tu sortiras de la table en cours."} pending={leavingTable} error={leaveTableError}
           onCancel={() => leaveTableDialog.current?.close()} onConfirm={() => void confirmTableDeparture()} />
       </dialog>
       </TournamentMedalContext.Provider>

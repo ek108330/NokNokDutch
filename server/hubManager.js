@@ -395,6 +395,14 @@ function relayLobbyMessage(socketId, request, now = Date.now()) {
   };
 }
 
+function hubName(pseudo, current) {
+  const used = new Set([...hubs.values()].filter((hub) => hub !== current).map(({ name }) => name.toLowerCase()));
+  const base = `Hub de ${pseudo}`;
+  let name = base;
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+  return name;
+}
+
 function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, rating, identity = {}) {
   const local = identity.localHub;
   if (findPlayerHub(socketId) || local && hubs.has(local.id) || !accountId && guestNameInUse(pseudo)) return null;
@@ -405,7 +413,7 @@ function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, ra
   const hub = {
     id: local?.id ?? randomUUID(),
     ...(tracked && { tracked: true }),
-    name: `Hub de ${pseudo}`,
+    name: hubName(pseudo),
     ...((accountId || identity.initials) && { creatorAvatar: { id: accountId ?? identity.guestId, style: avatarStyle, initials: identity.initials } }),
     hostId: host.id,
     hostPseudo: pseudo,
@@ -463,7 +471,7 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
   const invited = !!hub && approved && !!accountId && friendHostId === hub.hostId;
   const admittedFromQueue = approved && (hub?.isPrivate ? !hub.gameStarted : !!hub);
   const needsBot = hub && hub.players.length >= hub.maxPlayers;
-  const canReplace = needsBot && replaceBot && (admittedFromQueue || (accountId && friendHostId === hub.hostId)) && hasRoomForFriend(hub);
+  const canReplace = needsBot && replaceBot && (returning || admittedFromQueue || (accountId && friendHostId === hub.hostId)) && hasRoomForFriend(hub);
   const activeRound = hub?.gameStarted && !hub.gameFinished &&
     (hub.resultsRound === undefined || hub.startingRound !== undefined);
   const waitingForBot = canReplace && activeRound;
@@ -491,10 +499,14 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
   return { ...membership(hub, player), ...(replacedBot && { replacedBot, botIndex }) };
 }
 
-function undoJoiningSeat(hub, playerId, replacedBot, botIndex) {
+function undoJoiningSeat(hub, playerId, replacedBot, botIndex, returning = false) {
   if (hubs.get(hub.id) !== hub) return;
   const index = hub.players.findIndex(({ id }) => id === playerId);
-  if (index >= 0) forgetSocket(hub.players.splice(index, 1)[0]);
+  if (index >= 0) {
+    const [player] = hub.players.splice(index, 1);
+    forgetSocket(player);
+    if (returning) reserveReturn(hub, player);
+  }
   if (replacedBot && hub.players.length < hub.maxPlayers) hub.players.splice(botIndex, 0, replacedBot);
 }
 
@@ -603,6 +615,9 @@ function appointHost(hub, successor) {
   successor.isHost = true;
   hub.hostId = successor.id;
   hub.hostPseudo = successor.pseudo;
+  hub.name = hubName(successor.pseudo, hub);
+  hub.creatorAvatar = successor.accountId || successor.initials
+    ? { id: successor.accountId ?? successor.id, style: successor.avatarStyle, initials: successor.initials } : undefined;
   announceHubEvent(hub, successor, "host");
 }
 

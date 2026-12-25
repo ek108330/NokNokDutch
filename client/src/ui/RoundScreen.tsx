@@ -66,6 +66,7 @@ type RoundScreenProps = {
   playSound: PlayGameSound;
   playCue?: PlayAudioCue;
   vibrate?: PlayHaptic;
+  onPersonalStats?: (summary: string) => void;
   onScoresVisible?: (round: number | null) => void;
   rewards?: RewardBadge[];
   connected: boolean;
@@ -96,7 +97,7 @@ export default function RoundScreen({
   hubId, gameNumber = 1, guideKey, guideDefault = false, hostId, playerId, deadline: firstDeadline, members, botDifficulty, botDifficultyLabel, roundOptions, onToggleRoundOption,
   roundRating, gameFinished, hostRound,
   peers, updateHostRound, onStartNextRound, nextRoundLocked, onRestart, onLeave, onInterrupt, restarting, restartDeadline, restartVariants, resultsRound, seatingFriends,
-  friendDirectory, settings, management, playSound, playCue, vibrate, onScoresVisible, rewards, connected, clockVersion, pause, onTogglePause, practice, gameUiVersion, tournamentLabel, tournamentAbandon, remoteEngine,
+  friendDirectory, settings, management, playSound, playCue, vibrate, onPersonalStats, onScoresVisible, rewards, connected, clockVersion, pause, onTogglePause, practice, gameUiVersion, tournamentLabel, tournamentAbandon, remoteEngine,
 }: RoundScreenProps) {
   const { hostConnected, send, subscribe } = peers;
   const theme = usePersonalTheme();
@@ -129,6 +130,14 @@ export default function RoundScreen({
   const phase = scene?.phase;
   const latency = useNetworkLatency(connected && !practice && !!phase && phase !== "results");
   const roundNumber = scene?.roundNumber ?? 0;
+  const score = scene?.personalScore;
+  const summary = score && !spectating
+    ? `Bilan provisoire · Manche ${roundNumber} · ${score.total} pts · Rang ${score.rank}/${scene.playerIds.length}`
+    : "";
+  useEffect(() => {
+    onPersonalStats?.(summary);
+    return () => onPersonalStats?.("");
+  }, [onPersonalStats, summary]);
   const sharedAnonymousProfiles = scene?.anonymousProfiles;
   const anonymousProfiles = useMemo(() => {
     if (!sharedAnonymousProfiles || theme === "standard") return sharedAnonymousProfiles;

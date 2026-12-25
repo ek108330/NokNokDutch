@@ -22,6 +22,7 @@ export function projectRound(
 ): RoundView | null {
   const playerIds = state.players.filter(({ hasLeft }) => !hasLeft).map(({ id }) => id);
   const isPlayingRound = playerIds.includes(viewer);
+  const player = state.players.find(({ id }) => id === viewer);
   const anonymous = state.anonymousProfiles && { anonymousProfiles: state.anonymousProfiles };
   const deadline = getDeadline(state, firstDeadline);
   const base = {
@@ -30,6 +31,10 @@ export function projectRound(
     remainingMs: deadline === null ? null
       : Math.max(0, Math.min(phaseLength[state.phase] + dutchAnnouncementRemaining(state, now), deadline - now)),
     leaderIds: getRoundLeaders(state),
+    ...(player && { personalScore: {
+      total: player.totalScore,
+      rank: 1 + state.players.filter((other) => !other.hasLeft && other.totalScore < player.totalScore).length,
+    } }),
     variants: state.variants,
     isUnranked: state.isUnranked,
     playerIds,
