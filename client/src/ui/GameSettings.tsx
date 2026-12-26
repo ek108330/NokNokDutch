@@ -1,3 +1,4 @@
+import { Card7Rules } from "./Card7";
 import { useId, useState, type RefObject } from "react";
 import { BookOpen, GraduationCap, LogOut, UserRound, Users, X } from "lucide-react";
 import HubManagement, { InterruptConfirmation, type HubManagementOptions } from "./HubManagement";
@@ -12,6 +13,7 @@ type Props = {
   hapticsEnabled: boolean;
   onHapticsChange: (enabled: boolean) => void;
   onGames?: () => void;
+  card7?: boolean;
   home?: boolean;
   management?: HubManagementOptions;
   onEndGame?: () => void;
@@ -31,10 +33,11 @@ function VolumeSlider({ label, value, onChange }: { label: string; value: number
   </div>;
 }
 
-export default function GameSettings({ dialog, musicVolume, effectsVolume, onMusicVolumeChange, onEffectsVolumeChange,
+export default function GameSettings({ card7, dialog, musicVolume, effectsVolume, onMusicVolumeChange, onEffectsVolumeChange,
   hapticsEnabled, onHapticsChange, home, onGames, management, onEndGame, onAccount, onTutorial, onSignOut, onLeave }: Props) {
   const title = useId();
   const [panel, setPanel] = useState<"settings" | "rules" | "table" | "end">("settings");
+  const GameRules = card7 ? Card7Rules : Rules;
   const showRules = panel === "rules";
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -56,7 +59,7 @@ export default function GameSettings({ dialog, musicVolume, effectsVolume, onMus
   return (
     <dialog className={showRules ? "rules-dialog" : `hub-management game-settings${panel === "table" && management ? " table-management-panel" : ""}`} ref={dialog}
       aria-labelledby={title} onClose={() => { setPanel("settings"); setSignOutError(""); }}>
-      {showRules ? <Rules titleId={title} onBack={() => setPanel("settings")} />
+      {showRules ? <GameRules titleId={title} onBack={() => setPanel("settings")} />
         : panel === "table" && management ? (
           <HubManagement {...management} titleId={title} onBack={() => setPanel("settings")} onClose={() => dialog.current?.close()} />
         ) : panel === "end" && onEndGame ? (

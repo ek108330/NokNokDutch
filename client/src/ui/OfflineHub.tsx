@@ -1,3 +1,6 @@
+import { Card7Table } from "./Card7";
+import { automatic, choose, createCard7, project } from "../../../shared/card7/view";
+import { selectedGame } from "../config/games";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY } from "../../../shared/botDifficulty";
 import { themes } from "../../../shared/botThemes.json";
@@ -71,6 +74,17 @@ type Props = {
 export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, publish, onLegacyGame, endGameRef, onPersonalStats, onRequestLeave, playSound, playCue, vibrate }: Props) {
   const theme = usePersonalTheme();
   const [hub, setHub] = useState(initial.hub);
+  const [card7, setCard7] = useState(initial.card7);
+  useEffect(() => {
+    if (!card7?.decision) return;
+    const actor = card7.players[card7.decision.seat];
+    const bot = hub.players.find(player => player.id === actor.id)?.isBot;
+    const timer = setTimeout(() => {
+      const next = structuredClone(card7);
+      if (automatic(next, hub, Date.now())) setCard7(next);
+    }, bot ? 1100 : Math.max(1, card7.decision.deadline - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [hub, card7]);
   const [game, setGame] = useState(() => restoreGame(initial));
   const [pausedAt, setPausedAt] = useState<number>();
   const [storageError, setStorageError] = useState(false);
@@ -78,7 +92,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   const stateRef = useRef(game);
   const roundBotDifficulty = useRef(initial.roundBotDifficulty ?? (game && game.phase !== "results" ? initial.hub.botDifficulty : undefined));
   const playedBotDifficulty = useRef(initial.playedBotDifficulty);
-  const gameStarted = !!game;
+  const gameStarted = !!game || !!card7;
   const atResults = game?.phase === "results";
   const finished = !!game?.result?.gameWinnerIds.length;
   const owner = initial.owner;
@@ -114,7 +128,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
 
   useEffect(() => {
     if (busy.current) return;
-    const table = { hub, owner, localOnly: initial.localOnly, ...(game && { game: serializeGame(game), savedClock: pausedAt ?? performance.now(),
+    const table = { hub, owner, card7, localOnly: initial.localOnly, ...(game && { game: serializeGame(game), savedClock: pausedAt ?? performance.now(),
       roundBotDifficulty: roundBotDifficulty.current, playedBotDifficulty: playedBotDifficulty.current }) };
     const result = finished ? resultFor(game) : undefined;
     void (result ? closeOfflineTable(table, result) : saveOfflineTable(table))
@@ -122,7 +136,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
         setStorageError(false);
         if (result) window.dispatchEvent(new Event("ficodutch:offline-results"));
       }, () => setStorageError(true));
-  }, [finished, game, hub, initial.localOnly, owner, pausedAt, resultFor]);
+  }, [card7, finished, game, hub, initial.localOnly, owner, pausedAt, resultFor]);
 
   useEffect(() => onScene(gameStarted ? atResults ? "score" : "game" : "menu"), [atResults, gameStarted, onScene]);
 
@@ -206,10 +220,10 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
 
   const endLocalGame = useEffectEvent(() => close());
   useEffect(() => {
-    onLegacyGame(!!gameStarted && hub.gameUiVersion !== 2);
+    onLegacyGame(hub.gameId !== "card7" && !!gameStarted && hub.gameUiVersion !== 2);
     endGameRef.current = () => endLocalGame();
     return () => { endGameRef.current = null; };
-  }, [endGameRef, gameStarted, hub.gameUiVersion, onLegacyGame]);
+  }, [endGameRef, gameStarted, hub.gameId, hub.gameUiVersion, onLegacyGame]);
 
   const storageNotice = storageError && <p className="home-notice" role="alert">Impossible d’enregistrer la table sur cet appareil.</p>;
   if (game) {
@@ -228,13 +242,19 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       onStartNextRound={(number) => update(hub.id, (state) => scheduleNextRound(state, number, performance.now(), !!hub.isUnranked))} />;
   }
 
-  return <main className="home-page" data-theme={theme} data-hub-lobby>
-    <header className="top-bar home-top-bar"><div className="brand"><HomeLogo /></div>{settings}</header>
+  if (card7) return <Card7Table hub={hub} view={project(card7)} playerId={owner.id} settings={<>{settings}{storageNotice}</>}
+    online={false} quit={() => onRequestLeave(() => close())} send={choice => {
+      const next = structuredClone(card7);
+      if (choose(next, owner.id, choice, Date.now())) setCard7(next);
+    }} />;
+  return <main className="home-page" data-theme={theme} data-game={hub.gameId} data-hub-lobby>
+    <header className="top-bar home-top-bar"><div className="brand"><HomeLogo game={selectedGame(hub.gameId)} /></div>{settings}</header>
     <div className="home-content">
       {!online && <p className="home-notice" role="status">Hors ligne</p>}
       {storageNotice}
       <HubLobby hub={hub} playerId={owner.id} connected isHost awaitingPeers={false} usingRelay={false} offline
-        canStart={hub.players.length >= 2} navigate={navigate} onStart={() => begin({ ...hub, gameStarted: true })}
+        canStart={hub.players.length >= 2} navigate={navigate} onSeconds={seconds => setHub({ ...hub, seconds })}
+        onStart={() => hub.gameId === "card7" ? setCard7(createCard7(hub, Date.now())) : begin({ ...hub, gameStarted: true })}
         onLeave={() => { void close(); }} onAddBot={addBot} onUpdate={(variants, endThreshold, options) => {
           setHub((current) => applyOptions({ ...current, variants, endThreshold }, options));
         }} onCycleBotDifficulty={cycleDifficulty} onRemove={(id) => {

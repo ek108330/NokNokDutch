@@ -9,6 +9,7 @@ import type { matchStatistics } from "../game/matchStatistics";
 
 export type OfflineIdentity = { id: string; name: string; avatarStyle?: number; accountId?: string };
 export type OfflineTable = {
+  card7?: import("../../../shared/card7/engine").Game;
   localOnly?: boolean;
   hub: Hub;
   owner: OfflineIdentity;

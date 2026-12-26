@@ -22,14 +22,14 @@ export default function HubPreview({ hub, canJoin, onClose, onJoin }: Props) {
       <h2 id={title}><HubName hub={hub} /></h2>
       <p>{hubStatusLabels[hub.status]} · {hub.players.length}/{hub.maxPlayers} joueurs{hub.isUnranked && " · Non classé"}</p>
       <p>{hub.endThreshold === null ? "Partie sans limite de points" : `Fin de partie à ${hub.endThreshold} points`}</p>
-      <div className="variant-grid preview-variants" role="group" aria-label="Variantes">
+      {hub.gameId === "card7" ? <p>Card7 · {hub.seconds} s</p> : <div className="variant-grid preview-variants" role="group" aria-label="Variantes">
         {Object.entries(VARIANT_LABELS).map(([key, label]) => {
           const active = hub.variants[key as keyof Preview["variants"]];
           return <span key={key} data-active={active}>
             {label}<span className="sr-only">{active ? ", activée" : ", désactivée"}</span>
           </span>;
         })}
-      </div>
+      </div>}
       <ul className="hub-management-list" aria-label="Joueurs du Hub">
         {hub.players.map((player) => (
           <li key={player.id}>

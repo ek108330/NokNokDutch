@@ -1,3 +1,5 @@
+import { Card7Table } from "./ui/Card7";
+import "./ui/Card7.css";
 import { tournamentNotifications } from "../../shared/tournamentNotifications";
 
 import { lazy, useState, useEffect, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -159,7 +161,7 @@ function App() {
   const [scoreRound, setScoreRound] = useState<RewardRound | null>(null);
   const [tournamentAudio, setTournamentAudio] = useState<"game" | "score" | null>(null);
   const atGame = path === "/" && currentHub?.gameStarted;
-  const activeMatchId = currentHub?.gameStarted ? `${currentHub.id}:${currentHub.gameNumber}` : undefined;
+  const activeMatchId = currentHub?.gameStarted && currentHub.gameId !== "card7" ? `${currentHub.id}:${currentHub.gameNumber}` : undefined;
   const inHub = !!currentHub;
   const isHubResult = atGame && scoreRound?.matchId === activeMatchId;
   const isTournamentResult = path === tournamentPath && scoreRound?.matchId.startsWith("tournoi:");
@@ -236,6 +238,7 @@ function App() {
   const unseenRewards = rewards.data?.badges.some(({ unseen }) => unseen) || (tournamentNotifications && tournamentData?.rewardEvents?.some(({ unseen }) => unseen));
   const theme = "standard";
   const { game, selectGame, gestures, orderedHubs } = useGameSelection(homeEntry && !session, hubs);
+  const card7 = (currentHub?.gameId ?? offlineTable?.hub.gameId ?? game.id) === "card7";
 
   useEffect(() => {
     let active = true;
@@ -347,8 +350,8 @@ function App() {
   }, [theme]);
 
 
-  const peers = useHubPeers(currentHub, playerId, networkReady);
-  const awaitingPeers = import.meta.env.VITE_LEGACY_HUB_GAMEPLAY === "1" && !!currentHub && !currentHub.gameStarted &&
+  const peers = useHubPeers(card7 ? null : currentHub, playerId, networkReady);
+  const awaitingPeers = !card7 && import.meta.env.VITE_LEGACY_HUB_GAMEPLAY === "1" && !!currentHub && !currentHub.gameStarted &&
     currentHub.players.some(({ id, isBot }) => !isBot && id !== currentHub.hostId && (playerId === currentHub.hostId
       ? !peers.connectedPeers.includes(id) : !peers.hostConnected));
 
@@ -690,7 +693,7 @@ function App() {
     function acceptMembership({ hub, session }: HubMembership, serverTime: number) {
       syncServerClock(serverTime);
       if (sessionRef.current && sessionRef.current.hubId !== hub.id) clearTable();
-      const match = hub.gameStarted && hub.tracked ? `${hub.id}:${hub.gameNumber}` : undefined;
+      const match = hub.gameStarted && hub.tracked && hub.gameId !== "card7" ? `${hub.id}:${hub.gameNumber}` : undefined;
       if (match && !hub.players.find(({ id }) => id === session.playerId)?.accountId) rememberGuestMatch(match, session.token);
       storeSession({ ...session, matchId: match });
       storeReady(true);
@@ -1064,6 +1067,10 @@ function App() {
   async function startGame(hub: Hub) {
     if (!networkReady || hostRoundRef.current?.hubId === hub.id) return;
 
+    if (hub.gameId === "card7") {
+      socket.emit("hub:start", { hubId: hub.id, gameNumber: hub.gameNumber });
+      return;
+    }
     const state = prepareGame(hub);
     const preparedRound = { hubId: hub.id, gameNumber: hub.gameNumber, state };
     storeHostRound(preparedRound);
@@ -1172,6 +1179,7 @@ function App() {
   } : undefined;
 
   function canJoinHub(hub: HubListing) {
+    if (hub.gameId === "card7" && hub.status !== "waiting") return false;
     const canReplaceBot = "hasBot" in hub && hub.hasBot && (
       (hub.status === "full" && !!readHubReturnToken(hub.id)) ||
       (!!account && (hub.status === "full" || hub.status === "finished") &&
@@ -1252,6 +1260,11 @@ function App() {
     }
     if (match && accountSession) return deferScreen(<MatchArchive key={path} id={match} tableSummary={!!tableMatch} {...archiveProps} />);
     if (path === "/mes-parties" && accountSession) return deferScreen(<RecentMatches {...archiveProps} />);
+    if (currentHub?.card7) return <Card7Table hub={currentHub} view={currentHub.card7} playerId={playerId}
+      settings={settings} quit={requestHubDeparture} send={choice => {
+        if (networkReady) socket.emit("card7:play", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
+          version: currentHub.card7?.version, choice });
+      }} />;
     if (currentHub?.gameStarted) {
       const { memorizationDeadline } = currentHub;
       if (memorizationDeadline === undefined) {
@@ -1342,6 +1355,7 @@ function App() {
               friendDirectory={account ? friends : undefined}
               canStart={networkReady && !awaitingPeers && currentHub.players.length >= GAME_CONFIG.players.min &&
                 hostRound?.hubId !== currentHub.id}
+              onSeconds={seconds => socket.emit("hub:update-settings", { seconds, endThreshold: currentHub.endThreshold })}
               onStart={() => startGame(currentHub)} onLeave={requestHubDeparture}
               onAddBot={() => socket.emit("hub:add-bot", { hubId: currentHub.id })}
               onUpdate={(variants, endThreshold, access) => socket.emit("hub:update-settings", { variants, endThreshold, ...access })}
@@ -1364,7 +1378,7 @@ function App() {
                   });
                 }}>Ajouter à mon historique</button>
               </section>}
-              {!tutorialHidden && tutorialProgress.length < tutorialChapterIds.length && <div className="home-tutorial">
+              {!card7 && !tutorialHidden && tutorialProgress.length < tutorialChapterIds.length && <div className="home-tutorial">
                 <button type="button" className="home-tutorial-open" onClick={() => navigate(tutorialPath)}>
                   <BookOpen size={16} aria-hidden="true" /> Didacticiel
                   <span aria-label={`${tutorialProgress.length} chapitres terminés sur ${tutorialChapterIds.length}`}>
@@ -1378,8 +1392,11 @@ function App() {
               </div>}
               {offlineAvailable || offlineMode ? <section className="home-panel home-offline" data-local-mode={offlineMode || undefined} aria-label="Création du hub hors ligne">
                 {offlineAvailable && <p role="status">{onlineSignal ? "Serveur indisponible" : "Hors ligne"}</p>}
-                <button className="primary-button" type="button" onClick={() =>
-                  setOfflineTable({ ...makeOfflineTable(account ? { ...account, accountId: account.id } : offlineIdentity()), localOnly: offlineMode })}>
+                <button className="primary-button" type="button" onClick={() => {
+                    const table = makeOfflineTable(account ? { ...account, accountId: account.id } : offlineIdentity());
+                    if (card7) Object.assign(table.hub, { gameId: "card7", seconds: 30, isUnranked: true });
+                    setOfflineTable({ ...table, localOnly: card7 || offlineMode });
+                  }}>
                   Créer un hub hors ligne
                 </button>
               </section> : <div className="home-panel home-entry">
@@ -1399,7 +1416,7 @@ function App() {
                         </Link> : <PlayerAvatar id={homeIdentity.id} name={homeIdentity.name} initials={guest?.initials} mini />}
                         <span>{account ? <Link path="/compte" navigate={navigate} className="account-identity-link">
                           {homeIdentity.name}
-                        </Link> : homeIdentity.name}<TournamentMedal accountId={account?.id} /></span>
+                        </Link> : homeIdentity.name}{!card7 && <TournamentMedal accountId={account?.id} />}</span>
                       </strong> : <span role="status">Identité invité en préparation…</span>}
                     <button className="primary-button" type="submit" disabled={!accountSession || !!pendingAdmission || offlineModePending}>
                       <Plus size={19} aria-hidden="true" /> Créer un Hub
@@ -1442,7 +1459,7 @@ function App() {
                   </div>
                 </section>
               </div>}
-              {(tournamentPublicAt !== undefined || account?.tournaments || isAndroid && offlineAvailable) && <TournamentHomeTile snapshot={tournamentSnapshot}
+              {!card7 && (tournamentPublicAt !== undefined || account?.tournaments || isAndroid && offlineAvailable) && <TournamentHomeTile snapshot={tournamentSnapshot}
                 pending={tournamentPublicAt !== undefined && !tournament.data}
                 offline={isAndroid && offlineAvailable} asGuest={!tournamentAccount}
                 onOpen={() => navigate(tournamentAccount || isAndroid && offlineAvailable ? tournamentPath : "/compte")} />}
@@ -1479,7 +1496,7 @@ function App() {
   return (
     <PersonalThemeContext.Provider value={theme}>
       <AvatarOwnerContext.Provider value={accountForEditor?.id}>
-      <TournamentMedalContext.Provider value={tournamentData?.medals ?? {}}>
+      <TournamentMedalContext.Provider value={card7 ? {} : tournamentData?.medals ?? {}}>
       <div className="screen-content" hidden={showTutorial}>{renderScreen()}</div>
       {rewards.toast && <RewardUnlocked badge={rewards.toast} />}
       {showTutorial && deferScreen(<TutorialScreen key={path} section={routeId(path, `${tutorialPath}/`)} navigate={navigate}
@@ -1498,10 +1515,10 @@ function App() {
         ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
         effectsVolume={effectsVolume} onEffectsVolumeChange={changeEffectsVolume}
         hapticsEnabled={hapticsEnabled} onHapticsChange={changeHapticsEnabled}
-        management={path === tournamentPath ? undefined : management}
+        management={path === tournamentPath || (card7 && !!currentHub?.gameStarted) ? undefined : management}
         home={path === "/" && !currentHub && !offlineTable}
         onEndGame={offlineTable && legacyOffline ? () => offlineEndGame.current?.() : management ? interrupt : undefined}
-        onTutorial={() => navigate(tutorialPath)}
+        card7={card7} onTutorial={card7 ? undefined : () => navigate(tutorialPath)}
         onLeave={offlineTable && !legacyOffline && offlineScene !== "menu" ? () =>
           requestTableDeparture(() => offlineEndGame.current?.() ?? Promise.resolve(false))
           : currentHub?.gameStarted && networkReady ? requestHubDeparture : undefined}

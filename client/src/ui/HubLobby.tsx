@@ -1,3 +1,4 @@
+import { durations, goals } from "../../../shared/card7/view";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { Check, Crown, Ellipsis, Search, UserRound, WifiOff, X } from "lucide-react";
 import type { Hub, HubJoinRequest, HubOptions } from "../../../shared/hubTypes";
@@ -27,6 +28,7 @@ type Props = {
   canStart: boolean;
   navigate: (path: string) => void;
   friendDirectory?: ReturnType<typeof useFriends>;
+  onSeconds?: (seconds: NonNullable<Hub["seconds"]>) => void;
   onStart: () => void;
   onAddBot: () => void;
   onLeave: () => void;
@@ -111,7 +113,8 @@ function AdmissionQueue({ requests, connected, onDecision }: {
 }
 
 export default function HubLobby({ hub, playerId, connected, awaitingPeers, usingRelay, offline, isHost, canStart, navigate, friendDirectory,
-  onStart, onAddBot, onLeave, onUpdate, onCycleBotDifficulty, onRemove, onDecision }: Props) {
+  onSeconds, onStart, onAddBot, onLeave, onUpdate, onCycleBotDifficulty, onRemove, onDecision }: Props) {
+  const card7 = hub.gameId === "card7";
   const theme = usePersonalTheme();
   const playerActionsTitle = useId();
   const optionsId = useId();
@@ -141,25 +144,26 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
     <section className="home-panel lobby-panel" aria-labelledby="lobby-title">
       <header className="lobby-heading">
         <h1 id="lobby-title">{hub.name}</h1>
-        <button type="button" className="lobby-ranking-mode" disabled={!isHost || !connected || hub.gameStarted}
+        <button type="button" className="lobby-ranking-mode" disabled={card7 || !isHost || !connected || hub.gameStarted}
           aria-pressed={!!hub.isUnranked} aria-label={hub.isUnranked ? "Mode de classement : Non classé" : "Mode de classement : Classé"}
           onClick={() => onUpdate(hub.variants, hub.endThreshold, { isUnranked: !hub.isUnranked })}>
           {hub.isUnranked ? "Non classé" : "Classé"}
         </button>
       </header>
       <fieldset className="hub-settings" aria-label="Paramètres de la partie">
-        <EndThresholdSetting value={hub.endThreshold} disabled={settingsDisabled}
+        <EndThresholdSetting thresholds={card7 ? goals : undefined} value={hub.endThreshold} disabled={settingsDisabled}
           onChange={(endThreshold) => onUpdate(hub.variants, endThreshold)} />
         <div className="variant-grid lobby-choice-row">
-          <div className="variant-grid" role="group" aria-label="Variantes" hidden={optionsOpen}>
-            {variantKeys.map((key) => (
+          <div className="variant-grid" role="group" aria-label={card7 ? "Chronomètre" : "Variantes"} hidden={optionsOpen}>
+            {card7 ? durations.map(seconds => <button key={seconds} type="button" aria-pressed={seconds === hub.seconds}
+              disabled={settingsDisabled} onClick={() => onSeconds?.(seconds)}>{seconds} s</button>) : variantKeys.map((key) => (
               <button key={key} type="button" aria-pressed={hub.variants[key]} disabled={settingsDisabled}
                 onClick={() => onUpdate({ ...hub.variants, [key]: !hub.variants[key] }, hub.endThreshold)}>
                 {VARIANT_LABELS[key]}
               </button>
             ))}
           </div>
-          <HubOptionTiles id={optionsId} hidden={!optionsOpen} disabled={settingsDisabled}
+          <HubOptionTiles card7={card7} id={optionsId} hidden={!optionsOpen} disabled={settingsDisabled}
             options={hub} hostHasAccount={hostHasAccount} label="Options du Hub"
             onToggle={(option) => {
               if (option === "botDifficulty") onCycleBotDifficulty();
@@ -191,7 +195,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
                       accountId={player.accountId} navigate={navigate}>{name}</ProfileLink>
                     : <button className="lobby-player-name player-tile-action" type="button" title={name} aria-haspopup="dialog"
                       onClick={() => setSelection({ id: player.id, mode: "profile" })}>{name}</button>}
-                  <TournamentMedal accountId={player.accountId} />
+                  {!card7 && <TournamentMedal accountId={player.accountId} />}
                   {player.isHost && <Crown className="player-host" size={14} role="img" aria-label="Hôte"><title>Hôte</title></Crown>}
                   {isHost && !player.isHost && <button className="lobby-player-manage player-tile-control" type="button"
                     aria-label={`Gérer ${name}`} title={`Gérer ${name}`} aria-haspopup="dialog" disabled={!connected}
@@ -199,7 +203,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
                       event.stopPropagation();
                       setSelection({ id: player.id, mode: "manage" });
                     }}><Ellipsis size={16} aria-hidden="true" /></button>}
-                  {!player.isBot && player.connected && player.rating !== undefined && <RatingBadge className="lobby-rn" rating={player.rating} ratingAt={player.ratingAt} />}
+                  {!card7 && !player.isBot && player.connected && player.rating !== undefined && <RatingBadge className="lobby-rn" rating={player.rating} ratingAt={player.ratingAt} />}
                 </PlayerTile>
               );
             })}

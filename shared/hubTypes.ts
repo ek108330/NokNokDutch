@@ -29,6 +29,8 @@ export type HubJoinRequest = Pick<HubPlayer, "id" | "pseudo" | "accountId" | "av
 
 export type Hub = {
   gameId?: string;
+  seconds?: 15 | 30 | 45 | 60;
+  card7?: import('./card7/view').Card7View;
   id: string;
   tracked?: true;
   authoritative?: true;
@@ -80,7 +82,7 @@ export type HubListing = PrivateHubListing | (HubListingBase & Pick<Hub, "maxPla
   isPrivate?: undefined; playerCount: number; hostAccountId?: string; hasBot: boolean;
 });
 export type LegacyHubListing = Hub | (PrivateHubListing & { players: [] });
-export type HubPreview = HubListingBase & Pick<Hub, "maxPlayers" | "endThreshold" | "variants" | "botDifficulty"> & {
+export type HubPreview = HubListingBase & Pick<Hub, "seconds" | "maxPlayers" | "endThreshold" | "variants" | "botDifficulty"> & {
   players: Pick<HubPlayer, "id" | "pseudo" | "isHost" | "isBot" | "namedInHub">[];
 };
 export type HubDirectorySnapshot = { version: number; hubs: HubListing[] };

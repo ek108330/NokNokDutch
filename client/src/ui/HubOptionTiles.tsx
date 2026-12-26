@@ -9,7 +9,8 @@ const optionTips: Partial<Record<HubOption, string>> = {
   isUnranked: "Manche d’entraînement sans effet sur le RN, les statistiques et les médailles.",
 };
 
-export default function HubOptionTiles({ options, hostHasAccount, label = "Options de partie", withRanking = false, id, hidden, disabled, onToggle }: {
+export default function HubOptionTiles({ card7, options, hostHasAccount, label = "Options de partie", withRanking = false, id, hidden, disabled, onToggle }: {
+  card7?: boolean;
   options: HubOptions;
   hostHasAccount: boolean;
   label?: string;
@@ -32,7 +33,7 @@ export default function HubOptionTiles({ options, hostHasAccount, label = "Optio
       }
       const active = !!options[option];
       const needsAccount = option === "isFriendsOnly" && !hostHasAccount;
-      return <button key={option} type="button" aria-pressed={active} disabled={disabled || (needsAccount && !active)}
+      return <button key={option} type="button" aria-pressed={active} disabled={disabled || (card7 && option === "isAnonymous") || (needsAccount && !active)}
         title={needsAccount && !active ? "Connecte-toi à un compte pour créer un Hub Amis." : optionTips[option]}
         onClick={() => onToggle(option)}>
         {labels[option]}

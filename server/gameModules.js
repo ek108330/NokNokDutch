@@ -2,6 +2,9 @@ const catalog = require("../shared/games.json");
 const { DEFAULT_BOT_DIFFICULTY } = require("../shared/botDifficulty.ts");
 
 const modules = {
+  card7: {
+    defaults: () => ({ ...modules.dutch.defaults(), seconds: 30, isUnranked: true }),
+  },
   dutch: {
     gameplay: require("./hubGameplay"),
     defaults: () => ({

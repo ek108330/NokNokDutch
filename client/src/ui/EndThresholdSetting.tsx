@@ -1,9 +1,10 @@
 import { useId } from "react";
-import thresholds from "../../../shared/endThresholds.json";
+import defaultThresholds from "../../../shared/endThresholds.json";
 import type { Hub } from "../../../shared/hubTypes";
 
-export default function EndThresholdSetting({ value, label = "Fin de partie", disabled = false, onChange }: {
+export default function EndThresholdSetting({ value, thresholds = defaultThresholds, label = "Fin de partie", disabled = false, onChange }: {
   value: Hub["endThreshold"];
+  thresholds?: readonly (number | null)[];
   label?: string;
   disabled?: boolean;
   onChange: (value: Hub["endThreshold"]) => void;

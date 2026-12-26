@@ -3,7 +3,9 @@ import catalog from "../../../shared/games.json";
 import type { HubListing } from "../../../shared/hubTypes";
 import dutchLogo from "../assets/noknokdutch-logo-transparent.png";
 
-const logos: Record<string, string> = { dutch: dutchLogo };
+import card7 from "../assets/card7.png";
+
+const logos: Record<string, string> = { dutch: dutchLogo, card7 };
 export const games = catalog.map(game => ({ ...game, logo: logos[game.id] }));
 export const selectedGame = (id?: string | null) => games.find(game => game.id === id) ?? games[0];
 const storageKey = "cardz-game";

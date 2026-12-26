@@ -65,7 +65,8 @@ app.get("/healthz", (_request, response) => response.json({ status: "online" }))
 let matchStore;
 let tournamentService;
 const homeRoundTotals = createReadCache({ maxEntries: 1, ttlMs: 30_000 });
-const tracksMatches = (hub) => !!matchStore && !!hub?.tracked;
+const card7 = require("./card7").card7Tables(getHub, broadcastHubs);
+const tracksMatches = (hub) => !!matchStore && !!hub?.tracked && hub.gameId !== "card7";
 let accountDatabase;
 const closing = new Set();
 const finishing = new WeakMap();
@@ -142,7 +143,8 @@ function broadcastHubs() {
   }
   for (const hub of listHubs()) {
     if (hub.gameStarted) rememberGameRoster(hub);
-    if (hub.authoritative) hubGameplay.refresh(hub);
+    if (hub.gameId === "card7") card7.refresh(hub);
+    else if (hub.authoritative) hubGameplay.refresh(hub);
     broadcastHubEvents(hub);
   }
   const queues = new Map();
@@ -246,6 +248,7 @@ async function departHost(socket, current, request, explicit) {
       return true;
     }
     const state = hubGameplay.get(hub)?.state;
+    if (hub.gameId === "card7") card7.drop(hub);
     if (tracksMatches(hub) && state) {
       return !!await persistEnd(socket, { hubId: hub.id, gameNumber: hub.gameNumber,
         rounds: completedRoundsAfter(state.journal, hub.roundRating?.number ?? 0),
@@ -1034,7 +1037,7 @@ io.on("connection", (socket) => {
         closing.add(hub.id);
         try {
           const defaults = gameModules.get(request.gameId).defaults();
-          if (hub.gameStarted && !hub.gameFinished) {
+          if (hub.gameId !== "card7" && hub.gameStarted && !hub.gameFinished) {
             const state = hub.authoritative ? hubGameplay.get(hub)?.state :
               readHubBoundary(hub, request.boundary, [...(gameRosters.get(hub)?.values() ?? [])],
                 ratingRoundStarts.get(hub), unrankedRounds.get(hub));
@@ -1051,6 +1054,7 @@ io.on("connection", (socket) => {
             }
           }
           hubGameplay.drop(hub);
+          card7.drop(hub);
           changeHubGame(hub, request.gameId, defaults);
           return true;
         } finally {
@@ -1081,7 +1085,7 @@ io.on("connection", (socket) => {
 
   onEvent("hub:publish-local", (data, acknowledge) => {
     if (typeof acknowledge !== "function" || data?.version !== 1) return;
-    if (socket.data.offlineMode) return acknowledge(null, Date.now());
+    if (socket.data.offlineMode || (data.gameId && data.gameId !== "dutch")) return acknowledge(null, Date.now());
     const already = findPlayerHub(socket.id);
     if (already) {
       return acknowledge(already.hub.id === data.id && already.player.isHost
@@ -1311,6 +1315,7 @@ io.on("connection", (socket) => {
   onEvent("hub:engine-command", async (request) => {
     const current = findPlayerHub(socket.id);
     const { message } = request ?? {};
+    if (current?.hub.gameId === "card7") return;
     if (!current?.hub.authoritative || current.hub.id !== request?.hubId || current.hub.gameNumber !== request.game ||
         !message || typeof message !== "object") return;
     const { hub, player } = current;
@@ -1651,7 +1656,17 @@ io.on("connection", (socket) => {
     console.log("Paramètres du Hub modifiés :", hub.name);
   });
 
+  onEvent("card7:play", request => card7.action(findPlayerHub(socket.id), request));
+
   onEvent("hub:start", async (request, acknowledge) => {
+    const current = findPlayerHub(socket.id);
+    if (current?.hub.gameId === "card7") {
+      const { hub, player } = current;
+      if (!player.isHost || hub.gameStarted || hub.seatingFriends || hub.id !== request?.hubId ||
+          hub.gameNumber !== request.gameNumber || hub.players.length < 2 || closing.has(hub.id)) return;
+      card7.begin(hub);
+      return;
+    }
     const result = startHubGame(socket.id, request);
     if (result.error) {
       if (typeof acknowledge === "function") acknowledge(false);

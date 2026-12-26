@@ -1,0 +1,123 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { ArrowLeft, FlagTriangleRight, Heart, Shield } from "lucide-react";
+import type { Hub } from "../../../shared/hubTypes";
+import { type Card, deck, score } from "../../../shared/card7/deck";
+import type { Card7View, Choice } from "../../../shared/card7/view";
+import { serverNow } from "../network/serverClock";
+import PlayerAvatar from "./PlayerAvatar";
+
+function Face({ card }: { card?: Card }) {
+  if (!card) return <span className="c7-card" data-kind="back"><b>7</b></span>;
+  const label = card.kind === "number" ? String(card.value) : card.kind === "minus" ? "−" + card.value :
+    { half: "÷2", chance: "Seconde chance", last: "Dernière", four: "×4" }[card.kind];
+  return <span className="c7-card" role="img" aria-label={label} data-kind={card.kind}>
+    {card.kind === "chance" ? <><Shield /><Heart className="c7-heart" fill="currentColor" /></> :
+      card.kind === "last" ? <FlagTriangleRight /> : label}
+  </span>;
+}
+
+const positions = [[], [], [0, 3], [0, 2, 4], [0, 1, 3, 5], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5]];
+
+function Timer({ deadline, online }: { deadline: number; online: boolean }) {
+  const [now, tick] = useState(() => online ? serverNow() : Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => tick(online ? serverNow() : Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [online]);
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return <strong className="c7-clock">{seconds} s</strong>;
+}
+
+export function Card7Table({ hub, view, playerId, settings, send, online = true, quit }: {
+  hub: Hub; view: Card7View; playerId?: string; settings: ReactNode;
+  send: (choice: Choice) => void; online?: boolean; quit: () => void;
+}) {
+  const { players, decision, options, phase } = view;
+  const actor = decision && players[decision.seat];
+  const mine = !!actor && actor.id === playerId && !hub.hostPause;
+  const self = Math.max(0, players.findIndex(player => player.id === playerId));
+  const member = (id: string) => hub.players.find(player => player.id === id);
+  const name = (id: string) => member(id)?.pseudo ?? "Parti";
+  const host = playerId === hub.hostId;
+  const pending = decision?.targetCard;
+  const status = hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
+    actor ? name(actor.id) + " joue" : "";
+  return <main className="c7-screen">
+    <section className="c7-table" aria-label="Table Card7">
+      <div className="c7-gear">{settings}</div>
+      {phase === "playing" ? <>
+        {players.map((player, index) => {
+          const info = member(player.id);
+          const position = positions[players.length][(index - self + players.length) % players.length];
+          const target = mine && options.includes(player.id);
+          const eliminated = player.status === "out" || player.status === "left";
+          return <button key={player.id} type="button" className="c7-seat" data-seat={position}
+            data-state={player.status} data-active={actor === player || undefined}
+            aria-label={target ? "Cibler " + name(player.id) : undefined}
+            disabled={!target} onClick={() => send({ targetId: player.id })}>
+            <PlayerAvatar id={info?.accountId ?? player.id} name={name(player.id)} accountId={info?.accountId}
+              initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
+            <span className="c7-name"><b>{name(player.id)}</b> · <strong>{player.total} pts</strong></span>
+            <span className="c7-hand" data-count={Math.min(7, player.cards.length)} data-full={player.cards.length > 7 || undefined}>
+              {player.cards.map(card => <Face key={card.id} card={card} />)}
+            </span>
+            <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "Éliminé" :
+              (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards).points + " pts"}</span>
+          </button>;
+        })}
+        <div className="c7-piles">
+          <div>Pioche<Face /><b>{view.count}</b></div>
+          <div>{pending ? "À attribuer" : "Défausse"}{pending || view.discard ?
+            <Face card={pending ?? view.discard} /> : <span className="c7-card c7-empty" />}</div>
+        </div>
+        <div className="c7-actions">
+          {mine && !pending ? <button onClick={() => send("draw")}>Encore</button> : <span role="status">{status}</span>}
+          {decision && !hub.hostPause && <Timer deadline={decision.deadline} online={online} />}
+          {mine && !pending && <button className="c7-stop" onClick={() => send("stop")}>Stop</button>}
+        </div>
+      </> : <div className="c7-results">
+        <h1>{phase === "results" ? "Manche " + view.round : phase === "finished" ? "Partie terminée" : "Partie interrompue"}</h1>
+        {phase !== "abandoned" && <>
+          <p>{(view.winners.length ? view.winners : view.roundWinners).map(name).join(" · ") || "Aucun vainqueur"}</p>
+          <table><thead><tr><th>Joueur</th><th>Manche</th><th>Total</th></tr></thead>
+            <tbody>{view.results?.slice().sort((a,b) => b.total - a.total).map(row =>
+              <tr key={row.id}><td>{name(row.id)}</td><td>+{row.points}</td><td>{row.total}</td></tr>)}</tbody>
+          </table>
+        </>}
+        {phase === "results" && (host ? <button onClick={() => send("next")}>Manche suivante</button> : <p>En attente de l’hôte</p>)}
+        <button className="c7-stop" onClick={quit}>Quitter la table</button>
+      </div>}
+    </section>
+  </main>;
+}
+
+const faces = [...new Map(deck().map(card => [card.kind + ("value" in card ? card.value : ""), card])).values()];
+
+export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () => void }) {
+  const [values, setValues] = useState<Card[]>([]);
+  const result = score(values);
+  return <main className="rules-page c7-rules">
+    <header className="rules-header"><button className="back-button" onClick={onBack}><ArrowLeft /> Retour</button>
+      <h1 id={titleId}>Card7</h1></header>
+    <div className="rules-content"><section>
+      <h2>Encore ou Stop ?</h2>
+      <p>Pioche une carte ou sécurise tes points. Un doublon élimine et vaut zéro. Sept numéros distincts terminent la manche et donnent 15 points de bonus. Les autres joueurs en lice gardent leurs points.</p>
+      <p>Quand le temps expire, tu t’arrêtes ou ta cible est choisie au hasard. Le meilleur cumul gagne à la fin de la manche où le seuil est atteint. Les égalités sont partagées.</p>
+      <h2>Simuler une manche</h2>
+      <p>Choisis jusqu’à sept numéros et les malus reçus. On divise avant de soustraire, avec arrondi inférieur et minimum zéro.</p>
+      <div className="c7-samples">{faces.slice(0,19).map(card => {
+        const selected = values.includes(card);
+        return <button key={card.id} aria-pressed={selected} disabled={!selected && card.kind === "number" && !!result.bonus}
+          onClick={() => setValues(selected ? values.filter(item => item !== card) : [...values, card])}><Face card={card} /></button>;
+      })}</div>
+      <p aria-live="polite">Somme {result.sum} · Après division {result.subtotal} · Malus −{result.penalty} · Bonus +{result.bonus} · <b>{result.points} pts</b></p>
+      <h2>Cartes spéciales</h2>
+      {faces.slice(19).map((card,index) => <p className="c7-special" key={card.id}><Face card={card} />{[
+        "Dernière — la cible pioche une carte puis s’arrête si elle survit.",
+        "Quatre à la suite — la cible pioche quatre fois, sauf élimination ou fin de manche.",
+        "Seconde chance — défausse les deux numéros identiques et cette protection. Toute protection supplémentaire passe à un adversaire sans protection.",
+      ][index]}</p>)}
+      <p>Attribue les malus et les pioches forcées aux adversaires encore en lice. Sans cible, défausse la carte. Chaque effet se résout avant de reprendre une série.</p>
+    </section></div>
+  </main>;
+}

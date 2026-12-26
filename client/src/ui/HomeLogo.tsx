@@ -1,6 +1,7 @@
 import { games } from "../config/games";
 
 export default function HomeLogo({ game = games[0] }: { game?: typeof games[number] }) {
+  if (game.id === "card7") return <div className="brand-lockup"><img src={game.logo} alt={game.name} /></div>;
   return (
     <div className="brand-lockup">
       <svg className="brand-logo-filters" width="0" height="0" aria-hidden="true">

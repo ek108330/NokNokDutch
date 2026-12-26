@@ -16,7 +16,7 @@ export default function HomeGames({ dialog, selected, onSelect }: {
     </header>
     <div className="home-theme-options">
       {games.map(({ id, name, logo }) => (
-        <button type="button" key={id} aria-pressed={selected === id} onClick={() => { onSelect(id); dialog.current?.close(); }}>
+        <button type="button" data-game={id} key={id} aria-pressed={selected === id} onClick={() => { onSelect(id); dialog.current?.close(); }}>
           <img src={logo} alt={name} width="100%" />
         </button>
       ))}
