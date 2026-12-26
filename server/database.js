@@ -35,7 +35,7 @@ async function openDatabase({ url = process.env.DATABASE_URL, local = process.en
     const { PGlite } = require("@electric-sql/pglite");
     const preview = process.env.RENDER && local === "memory://";
     const embedded = new PGlite(local, preview ? {
-      loadDataDir: await fs.openAsBlob(path.join(__dirname, "node_modules/card7-empty.tar")),
+      fs: require("./previewMemory")(),
       postgresqlconf: ["shared_buffers=8MB", "max_connections=10", "work_mem=1MB"],
     } : {});
     metrics?.database("pglite");

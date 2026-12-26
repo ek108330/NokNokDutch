@@ -3,15 +3,13 @@
 async function prepare() {
   if (!process.env.RENDER || process.env.DATABASE_URL || process.env.FICODUTCH_LOCAL_DB !== "memory://") return;
   const { PGlite } = require("@electric-sql/pglite");
-  const { writeFile } = require("node:fs/promises");
-  const db = new PGlite("memory://");
-  try {
-    await db.waitReady;
-    const empty = await db.dumpDataDir("none");
-    await writeFile("node_modules/card7-empty.tar", new Uint8Array(await empty.arrayBuffer()));
-  } finally {
-    await db.close();
-  }
+  const path = require("node:path");
+  const { mkdtemp, writeFile } = require("node:fs/promises");
+  const directory = await mkdtemp(path.join(__dirname, "node_modules/card7-empty-"));
+  const db = new PGlite(directory);
+  await db.waitReady;
+  await db.close();
+  await writeFile("node_modules/card7-template.txt", path.basename(directory));
 }
 
 prepare().catch(error => {
