@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { deck, score, type Card } from "../../shared/card7/deck.ts";
+import { start, play, leave, nextRound, targets, type Game } from "../../shared/card7/engine.ts";
+
+const random = () => 0;
+type Face = number | Exclude<Card["kind"], "number" | "minus">;
+function take(stock: Card[], face: Face) {
+  const index = stock.findIndex(card => card.kind === "number" ? card.value === face :
+    card.kind === "minus" ? -card.value === face : card.kind === face);
+  assert.ok(index >= 0);
+  return stock.splice(index, 1)[0];
+}
+
+function setup(hands: Face[][], draws: Face[]) {
+  const game = start(hands.map((_, index) => String(index)), 0, random);
+  game.stock = deck();
+  game.discard = [];
+  game.stack = [];
+  game.decision = { seat: 0, deadline: 30000 };
+  game.next = 1;
+  game.players.forEach((player, index) => {
+    player.cards = hands[index].map(face => take(game.stock, face));
+    player.status = "active";
+  });
+  game.stock.push(...draws.map(face => take(game.stock, face)).reverse());
+  return game;
+}
+
+function act(game: Game, action: "draw" | "stop" | "timeout" | number) {
+  const decision = game.decision!;
+  const input = { version: game.version, playerId: game.players[decision.seat].id };
+  const now = action === "timeout" ? decision.deadline : decision.deadline - 1;
+  assert.ok(play(game, typeof action === "number" ? { ...input, action: "target", targetId: String(action) } :
+    { ...input, action }, now, random));
+}
+
+function conserved(game: Game) {
+  const cards = [...game.stock, ...game.discard, ...game.players.flatMap(player => player.cards)];
+  if (game.decision?.targetCard) cards.push(game.decision.targetCard);
+  assert.equal(cards.length, 94);
+  assert.equal(new Set(cards.map(card => card.id)).size, 94);
+}
+
+test("Card7 : composition et priorités de calcul", () => {
+  const cards = deck();
+  assert.equal(cards.length, 94);
+  for (let value = 0; value <= 12; value++) {
+    assert.equal(cards.filter(card => card.kind === "number" && card.value === value).length, Math.max(1, value));
+  }
+  for (const kind of ["last", "four", "chance"]) assert.equal(cards.filter(card => card.kind === kind).length, 3);
+  const hand = (faces: Face[]) => faces.map(face => take(cards, face));
+  assert.equal(score(hand([0, 3, 5, 6, 8, 9, 12, -10, -8, -6, -4, -2, "half"])).points, 15);
+  const example = setup([[1, 4, 7, 8, 9, 11, 12, "half", -10], []], []).players[0].cards;
+  assert.equal(score(example).points, 31);
+  assert.equal(score(example, true).points, 0);
+});
+
+test("Card7 : une sortie forcée annule la distribution initiale de la cible", () => {
+  const game = setup([[3], [4], [5]], []);
+  act(game, "stop");
+  act(game, "stop");
+  act(game, "stop");
+  game.stock.push(take(game.stock, 9), take(game.stock, 7), take(game.stock, "last"));
+  assert.ok(nextRound(game, 0, random));
+  assert.equal(game.first, 1);
+  act(game, 2);
+  assert.equal(game.players[2].status, "stopped");
+  assert.equal(game.players[2].cards.length, 1);
+  assert.equal(game.decision?.seat, 1);
+  conserved(game);
+});
+
+test("Card7 : ×4 suspendu par Dernière, malus puis protection consommée", () => {
+  const game = setup([[1], [8, "chance"], [3]], ["four", 8, "last", -6, 5, 7]);
+  act(game, "draw");
+  act(game, 1);
+  assert.equal(game.decision?.seat, 1);
+  act(game, 2);
+  assert.equal(game.decision?.seat, 2);
+  act(game, 0);
+  assert.equal(game.players[2].status, "stopped");
+  assert.equal(score(game.players[1].cards).points, 12);
+  assert.equal(score(game.players[0].cards).points, 0);
+  assert.equal(game.decision?.seat, 1);
+  conserved(game);
+});
+
+test("Card7 : Dernière renvoyée annule la série de la cible", () => {
+  const game = setup([[1], [2]], ["four", "last", "last", 7, 11]);
+  act(game, "draw");
+  act(game, 1);
+  act(game, 0);
+  act(game, 1);
+  assert.equal(game.phase, "results");
+  assert.deepEqual(game.history[0].map(row => row.points), [1, 9]);
+  conserved(game);
+});
+
+test("Card7 : cible aléatoire, refus des commandes périmées, Stop automatique", () => {
+  const game = setup([["chance"], ["chance"], [8]], ["chance"]);
+  act(game, "draw");
+  assert.deepEqual(targets(game), ["2"]);
+  assert.equal(play(game, { version: 1, playerId: "0", action: "stop" }, 0, random), false);
+  act(game, "timeout");
+  assert.equal(game.players[2].cards[1].kind, "chance");
+  act(game, "timeout");
+  assert.equal(game.players[1].status, "stopped");
+  conserved(game);
+});
+
+test("Card7 : sept numéros pendant ×4, victoire partagée et fin immédiate", () => {
+  const game = setup([[12], [0, 1, 2, 3, 4, 5]], ["four", 6, 8]);
+  game.players[0].total = 88;
+  game.players[1].total = 64;
+  act(game, "draw");
+  act(game, 1);
+  assert.deepEqual(game.winners, ["0", "1"]);
+  assert.deepEqual(game.roundWinners, ["1"]);
+  assert.equal(game.phase, "finished");
+  assert.equal(game.stack.length, 0);
+  conserved(game);
+});
+
+test("Card7 : le dernier joueur peut continuer et l’abandon préserve la manche passée", () => {
+  const game = setup([[4], [5]], [4, -2, 5]);
+  act(game, "draw");
+  act(game, "draw");
+  act(game, "draw");
+  assert.deepEqual(game.history[0].map(row => row.points), [0, 0]);
+  assert.deepEqual(game.roundWinners, []);
+  assert.ok(nextRound(game, 0, random, ["2"]));
+  assert.ok(leave(game, "2", 0, random));
+  assert.ok(leave(game, "1", 0, random));
+  assert.equal(game.phase, "abandoned");
+  assert.equal(game.history.length, 1);
+  assert.deepEqual(game.winners, []);
+  conserved(game);
+});
+
+test("Card7 : distribution supplémentaire après ×4 et maintien du stock entre manches", () => {
+  const game = setup([[4], [3]], ["four", 1, 2, 3, 4, 5, 6]);
+  act(game, "stop");
+  act(game, "stop");
+  const before = game.stock.length;
+  assert.ok(nextRound(game, 0, random));
+  assert.equal(game.decision?.seat, 1);
+  act(game, 0);
+  assert.equal(game.players[0].cards.length, 5);
+  assert.equal(game.stock.length, before - 6);
+  conserved(game);
+});
+
+test("Card7 : reconstitution de la pioche et refus d’une cible sécurisée", () => {
+  const game = setup([[4], [3], [8]], []);
+  const penalty = take(game.stock, -2);
+  game.stock.unshift(penalty);
+  game.discard = game.stock;
+  game.stock = [];
+  act(game, "stop");
+  act(game, "draw");
+  assert.deepEqual(targets(game), ["2"]);
+  assert.equal(play(game, { version: game.version, playerId: "1", action: "target", targetId: "0" }, 30000, random), false);
+  act(game, 2);
+  assert.equal(score(game.players[2].cards).points, 6);
+  conserved(game);
+});
