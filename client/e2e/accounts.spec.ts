@@ -3065,3 +3065,47 @@ test("le mode hors ligne masque la session et synchronise la partie contre un bo
     await observer.close();
   }
 });
+
+test("Card7 conserve une manche classée après changement de jeu et départ", async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page, "SeptOrTest", true);
+  await page.getByRole("button", { name: "Créer un Hub" }).click();
+  async function changeGame(name: string) {
+    const settings = await openSettings(page);
+    await settings.getByRole("button", { name: "Changer de jeu" }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.locator(".brand img").first()).toHaveAttribute("alt", name);
+  }
+  await changeGame("Card7");
+  await page.getByRole("button", { name: "Mode de classement : Non classé" }).click();
+  await expect(page.getByRole("button", { name: "Mode de classement : Classé" })).toBeVisible();
+  await page.getByRole("button", { name: "Ajouter un bot" }).click();
+  await game(page).click();
+  await expect(page.locator(".c7-seat")).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator(".c7-seat")).toHaveCount(2);
+  const result = page.locator(".c7-results");
+  for (let i=0; i<120 && !await result.isVisible(); i++) {
+    const choice = page.locator(".c7-seat:enabled, .c7-actions .c7-stop").first();
+    if (await choice.isVisible()) await choice.click();
+    await page.waitForTimeout(200);
+  }
+  await expect(result.getByText("Manche suivante")).toBeVisible();
+  await result.evaluate(node => Promise.all(node.getAnimations().map(anim => anim.finished)));
+  await page.screenshot({ path: info.outputPath("resultats.png") });
+  await changeGame("NokNokDutch");
+  await expect(page.locator(".lobby-players li")).toHaveCount(2);
+  await changeGame("Card7");
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await page.getByRole("button", { name: "Mes stats" }).click();
+  await expect(page.locator(".c7-progress section").filter({hasText: /^Manches1$/})).toBeVisible();
+  await page.screenshot({ path: info.outputPath("statistiques.png") });
+  await page.getByText("Historique des manches →").click();
+  await expect(page.getByText(/Manche 1 ·/)).toBeVisible();
+  await page.getByRole("button", { name: "Médailles" }).click();
+  await expect(page.locator(".c7-progress section")).toHaveCount(12);
+  await page.screenshot({ path: info.outputPath("medailles.png") });
+  await page.getByRole("button", { name: "Classement" }).click();
+  await expect(page.getByRole("heading", { name: "Classement" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /SeptOrTest/ })).toHaveCount(0);
+});

@@ -172,7 +172,7 @@ function applyRoundRating(hub, number, changes) {
   const ratings = new Map(changes.map(({ accountId, after }) => [accountId, after]));
   for (const current of hubs.values()) {
     for (const player of current.players) {
-      if (ratings.has(player.accountId)) player.rating = ratings.get(player.accountId);
+      if (current.gameId === hub.gameId && ratings.has(player.accountId)) player.rating = ratings.get(player.accountId);
     }
   }
 }
@@ -469,7 +469,7 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
   if (existing) return existing.hub.id === hubId ? membership(existing.hub, existing.player) : null;
 
   const hub = hubs.get(hubId);
-  if (hub?.gameId === "card7" && hub.gameStarted) return null;
+  if (hub?.gameId === "card7" && hub.gameFinished) return null;
   const returning = hub && returningPlayer(hub, { id: accountId, pseudo }, token);
   const invited = !!hub && approved && !!accountId && friendHostId === hub.hostId;
   const admittedFromQueue = approved && (hub?.isPrivate ? !hub.gameStarted : !!hub);
@@ -525,7 +525,7 @@ function updateHubSettings(socketId, settings) {
       hub.seconds = settings.seconds;
     }
     hub.endThreshold = threshold;
-    applyHubOptions(hub, { ...settings, isAnonymous: false, isUnranked: true });
+    applyHubOptions(hub, { ...settings, isAnonymous: false, isUnranked: hub.tracked ? settings.isUnranked : true });
     return getPublicHub(hub);
   }
   if (!endThresholds.includes(threshold)) return null;

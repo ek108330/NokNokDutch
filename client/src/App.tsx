@@ -1,3 +1,4 @@
+import { Card7Progress } from "./ui/Card7Progress";
 import { Card7Table } from "./ui/Card7";
 import "./ui/Card7.css";
 import { tournamentNotifications } from "../../shared/tournamentNotifications";
@@ -1179,7 +1180,7 @@ function App() {
   } : undefined;
 
   function canJoinHub(hub: HubListing) {
-    if (hub.gameId === "card7" && hub.status !== "waiting") return false;
+    if (hub.gameId === "card7" && hub.status === "finished") return false;
     const canReplaceBot = "hasBot" in hub && hub.hasBot && (
       (hub.status === "full" && !!readHubReturnToken(hub.id)) ||
       (!!account && (hub.status === "full" || hub.status === "finished") &&
@@ -1235,6 +1236,9 @@ function App() {
     };
     const previousPath = window.history.state?.previous;
     const tournamentRewards = tournamentData && { data: tournamentData, refresh: tournament.refresh };
+    if (card7 && (profile || path === "/joueurs" || (account && ["/mes-stats", "/mes-parties", "/recompenses"].includes(path)))) {
+      return <Card7Progress key={path} profile={profile} path={path} navigate={navigate} />;
+    }
     if (profile) return deferScreen(<PublicProfile key={profile} id={profile} viewerId={account?.id}
       rankingPath={previousPath === "/joueurs" || previousPath === tournamentPath ? previousPath : undefined}
       rewards={profile === account?.id ? rewards : undefined}
@@ -1475,8 +1479,8 @@ function App() {
                 <span>Mes stats</span>
               </button>
               <button type="button" className="home-rewards-tile" aria-label="Médailles"
-                aria-description={unseenRewards ? "Nouvelles médailles à consulter" : undefined} onClick={() => navigate("/recompenses")}>
-                <span>Médailles</span>{unseenRewards && <RewardDot />}
+                aria-description={!card7 && unseenRewards ? "Nouvelles médailles à consulter" : undefined} onClick={() => navigate("/recompenses")}>
+                <span>Médailles</span>{!card7 && unseenRewards && <RewardDot />}
               </button>
               <button type="button" onClick={() => navigate("/joueurs")}>
                 <span>Classement</span>
@@ -1486,7 +1490,7 @@ function App() {
               <span>Jeux</span>
             </button>
           </nav>
-          {!offlineAvailable && <HomeActivity ready={networkReady && !!homeIdentity} guestToken={guestPresenceToken} />}
+          {!offlineAvailable && <HomeActivity key={game.id} card7={card7} ready={networkReady && !!homeIdentity} guestToken={guestPresenceToken} />}
           <HomeGames dialog={gamesDialog} selected={game.id} onSelect={selectGame} />
         </footer>}
       </main>
@@ -1498,7 +1502,7 @@ function App() {
       <AvatarOwnerContext.Provider value={accountForEditor?.id}>
       <TournamentMedalContext.Provider value={card7 ? {} : tournamentData?.medals ?? {}}>
       <div className="screen-content" hidden={showTutorial}>{renderScreen()}</div>
-      {rewards.toast && <RewardUnlocked badge={rewards.toast} />}
+      {!card7 && rewards.toast && <RewardUnlocked badge={rewards.toast} />}
       {showTutorial && deferScreen(<TutorialScreen key={path} section={routeId(path, `${tutorialPath}/`)} navigate={navigate}
         playSound={playSound} completed={tutorialProgress} onChapterComplete={recordTutorialChapter} />)}
       <FriendHubInvitations available={!!account && networkReady && !offlineMode && !offlineTable && !tournamentData?.active && !(currentHub?.gameStarted && !currentHub.gameFinished)}
@@ -1511,7 +1515,7 @@ function App() {
           (ok: boolean) => { if (!ok) setSessionNotice("Le changement de jeu est indisponible."); });
       }} />}
       <GameSettings onGames={games.length > 1 && currentHub && currentHub.hostId === playerId && networkReady &&
-        (!currentHub.gameStarted || currentHub.gameFinished || (currentHub.resultsRound !== undefined && !currentHub.startingRound))
+        (!currentHub.card7?.saving && (!currentHub.gameStarted || currentHub.gameFinished || (currentHub.resultsRound !== undefined && !currentHub.startingRound)))
         ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
         effectsVolume={effectsVolume} onEffectsVolumeChange={changeEffectsVolume}
         hapticsEnabled={hapticsEnabled} onHapticsChange={changeHapticsEnabled}

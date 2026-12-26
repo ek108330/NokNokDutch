@@ -1,5 +1,5 @@
+import { botChoice } from "./bot.ts";
 import { nextRound, play, start, targets, type Game } from "./engine.ts";
-import { score } from "./deck.ts";
 import type { Hub } from "../hubTypes.ts";
 
 export const durations = [15, 30, 45, 60] as const;
@@ -14,7 +14,7 @@ export function createCard7(hub: Hub, now: number) {
 
 export function project(game: Game) {
   return {
-    version: game.version, phase: game.phase, decision: game.decision, players: game.players,
+    saving: false, forced: game.stack.filter(t => t.forced).length, version: game.version, phase: game.phase, decision: game.decision, players: game.players,
     count: game.stock.length, discard: game.discard.at(-1), options: targets(game),
     winners: game.winners, roundWinners: game.roundWinners,
     round: game.history.length + Number(game.phase === "playing"),
@@ -40,8 +40,5 @@ export function automatic(game: Game, hub: Hub, now: number) {
     return play(game, { playerId: player.id, version: game.version, action: "timeout" }, now, Math.random);
   }
   if (!hub.players.find(member => member.id === player.id)?.isBot) return false;
-  const options = targets(game);
-  if (options.length) return choose(game, player.id, { targetId: options[Math.floor(Math.random() * options.length)] }, now);
-  const limit = { beginner: 16, easy: 20, "standard-v2": 24, standard: 26, expert: 28 }[hub.botDifficulty ?? "standard-v2"];
-  return choose(game, player.id, score(player.cards).points >= limit ? "stop" : "draw", now);
+  return choose(game, player.id, botChoice(game, hub.botDifficulty ?? "standard-v2"), now);
 }

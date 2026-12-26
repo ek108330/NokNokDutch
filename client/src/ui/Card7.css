@@ -1,5 +1,5 @@
-body:has(.c7-screen, .home-page[data-game="card7"]) { background: #04152b; }
-.home-page[data-game="card7"], .c7-screen, .rules-dialog .c7-rules, .home-theme-options button[data-game="card7"] {
+body:has(.c7-progress, .c7-screen, .home-page[data-game="card7"]) { background: #04152b; }
+.home-page[data-game="card7"], .c7-progress, .c7-screen, .rules-dialog .c7-rules, .home-theme-options button[data-game="card7"] {
   --gold: #ffda7c;
   --rail: #c79640;
   --ink: #071d34;
@@ -180,6 +180,9 @@ body:has(.c7-screen, .home-page[data-game="card7"]) { background: #04152b; }
 .c7-clock { border: 2px solid var(--gold); border-radius: 50%; width: 2.65em; aspect-ratio: 1; display: grid; place-items: center; }
 .c7-results { margin: auto; width: min(90%,420px); padding: 12px; text-align: center; max-height: 84%; overflow: auto; }
 .c7-table:has(.c7-results) { display: grid; }
+.c7-results h1 { font: bold clamp(22px,6cqw,34px) Georgia,serif; color: var(--gold); margin: .5em 0; letter-spacing: 0; }
+.c7-results { box-sizing: border-box; font-size: clamp(13px,3.8cqw,17px); overflow-wrap: anywhere; }
+.c7-results th, .c7-results td:not(:first-child) { white-space: nowrap; }
 .c7-results table { width: 100%; border-collapse: collapse; }
 .c7-results td, .c7-results th { padding: .5em; border-bottom: 1px solid #ddb86866; }
 .c7-results button { width: 100%; margin-top: 12px; }
@@ -224,4 +227,27 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
   .c7-clock { width: 2.4em; }
   .c7-seat .c7-hand[data-count] { --size: min(3.8cqw, 8cqh, 45px); }
   .c7-seat .c7-hand[data-full] { --size: min(3.8cqw, 4.2cqh, 34px); }
+}
+
+.c7-rn { position: absolute; top: 6%; left: calc(50% + 21px); color: var(--gold); font: bold 10px Arial; }
+.c7-forced { position: absolute; top: 100%; width: 100%; text-align: center; }
+.c7-progress { height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: max(14px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom)); }
+.c7-progress > * { max-width: 520px; margin: 0 auto 9px; }
+.c7-progress :is(h1,h2) { font-family: Georgia,serif; color: var(--gold); font-size: 28px; letter-spacing: 0; }
+.c7-progress h2 { font-size: 17px; margin: 18px 0 8px; }
+.c7-progress :is(header,section,button) { display: flex; align-items: center; gap: 8px; }
+.c7-progress header { justify-content: space-between; color: var(--gold); font: bold 24px Georgia; }
+.c7-progress button, .c7-progress section { box-sizing: border-box; text-align: left; min-height: 44px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--rail); font-size: 15px; }
+.c7-progress section { background: #102b46; color: #fff7e2; }
+.c7-progress section[data-earned="false"] { border-color: #50627a; }
+.c7-progress section[data-earned="true"], .c7-progress button { background: #fff7e2; color: var(--ink); }
+.c7-progress section[data-earned="true"] svg { color: #9c610a; }
+.c7-progress button { justify-content: space-between; font-weight: bold; background: var(--metal); }
+.c7-progress > button, .c7-progress nav button { width: 100%; margin-bottom: 8px; }
+.c7-progress section strong { margin-left: auto; font-size: 14px; }
+.c7-progress small { display: block; margin-top: 3px; }
+.c7-progress svg { flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .c7-results, .c7-seat[data-state="stopped"] .c7-points { animation: c7-reveal .28s ease-out; }
+  @keyframes c7-reveal { from { opacity: .2; transform: translateY(8px); } }
 }

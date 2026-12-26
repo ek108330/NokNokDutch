@@ -1,7 +1,7 @@
 const { createCard7, project, automatic, choose } = require("../shared/card7/view.ts");
-const { leave } = require("../shared/card7/engine.ts");
+const { leave, nextRound } = require("../shared/card7/engine.ts");
 
-function card7Tables(getHub, broadcast) {
+function card7Tables(getHub, broadcast, save, replaceBots) {
   const games = new WeakMap();
 
   function drop(hub) {
@@ -9,6 +9,47 @@ function card7Tables(getHub, broadcast) {
     games.delete(hub);
     delete hub.card7;
     delete hub.authoritative;
+  }
+
+  function persist(hub, entry, now) {
+    const { game } = entry;
+    const number = game.history.length;
+    if (!number || entry.saved === number || entry.pending) return;
+    const rows = game.history[number - 1].flatMap(row => {
+      const accountId = entry.accounts.get(row.id);
+      if (!accountId) return [];
+      const won = game.winners.includes(row.id);
+      const comeback = won && game.history.slice(0, -1).some(round => {
+        const mine = round.find(r => r.id === row.id);
+        return mine && round.every(r => r === mine || r.total > mine.total);
+      });
+      return [{ ...row, accountId, won, comeback, roundWon: game.roundWinners.includes(row.id) }];
+    });
+    if (!rows.length) { entry.saved = number; return; }
+    const payload = { match: hub.id + ":" + entry.number, number, started: entry.started, at: now,
+      ranked: !hub.isUnranked, rows };
+    entry.pending = true;
+    const retry = async () => {
+      try {
+        const changes = await save(payload);
+        entry.saved = number;
+        entry.pending = false;
+        if (games.get(hub) !== entry || getHub(hub.id) !== hub) return;
+        for (const change of changes) {
+          const player = hub.players.find(p => p.accountId === change.accountId);
+          if (player) player.rating = change.after;
+        }
+        hub.roundRating = { number, deltas: Object.fromEntries(rows.map(row => {
+          const change = changes.find(c => c.accountId === row.accountId);
+          return [row.id, change ? change.after - change.before : 0];
+        })) };
+        broadcast();
+      } catch (error) {
+        console.error("Enregistrement Card7", error.code ?? error.name);
+        setTimeout(retry, 3000).unref();
+      }
+    };
+    void retry();
   }
 
   function refresh(hub) {
@@ -28,7 +69,9 @@ function card7Tables(getHub, broadcast) {
       if (game.decision) game.decision.deadline += now - entry.pausedAt;
       delete entry.pausedAt;
     }
-    hub.card7 = project(game);
+    persist(hub, entry, now);
+    hub.card7 = { ...project(game), saving: !!entry.pending };
+    if (game.phase !== "playing" && hub.players.some(p => p.waitingForBot)) void replaceBots(hub);
     hub.gameFinished = game.phase === "finished" || game.phase === "abandoned";
     if (game.phase === "playing") delete hub.resultsRound;
     else hub.resultsRound = game.history.length;
@@ -48,7 +91,8 @@ function card7Tables(getHub, broadcast) {
 
   function begin(hub) {
     const game = createCard7(hub, Date.now());
-    games.set(hub, { game, number: hub.gameNumber });
+    const accounts = new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.id, p.accountId]));
+    games.set(hub, { game, number: hub.gameNumber, accounts, started: Date.now() });
     hub.authoritative = true;
     hub.gameStarted = true;
     hub.gameUiVersion = 2;
@@ -62,6 +106,16 @@ function card7Tables(getHub, broadcast) {
     if (!entry || hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
         (request.choice === "next" && !player.isHost)) return;
+    if (request.choice === "next") {
+      if (entry.pending || hub.players.some(p => p.waitingForBot)) return;
+      const arrivals = hub.players.filter(p => !entry.game.players.some(seat => seat.id === p.id && seat.status !== "left"));
+      const now = Date.now();
+      if (!nextRound(entry.game, now, Math.random, arrivals.map(p => p.id))) return;
+      entry.started = now;
+      for (const p of arrivals) if (p.accountId && !p.isBot) entry.accounts.set(p.id, p.accountId);
+      broadcast();
+      return;
+    }
     if (choose(entry.game, player.id, request.choice, Date.now())) broadcast();
   }
 

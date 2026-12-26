@@ -35,12 +35,13 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
   const { players, decision, options, phase } = view;
   const actor = decision && players[decision.seat];
   const mine = !!actor && actor.id === playerId && !hub.hostPause;
-  const self = Math.max(0, players.findIndex(player => player.id === playerId));
+  const indexOfSelf = players.findIndex(player => player.id === playerId);
+  const self = Math.max(0, indexOfSelf);
   const member = (id: string) => hub.players.find(player => player.id === id);
   const name = (id: string) => member(id)?.pseudo ?? "Parti";
   const host = playerId === hub.hostId;
   const pending = decision?.targetCard;
-  const status = hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
+  const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
     actor ? name(actor.id) + " joue" : "";
   return <main className="c7-screen">
     <section className="c7-table" aria-label="Table Card7">
@@ -55,6 +56,7 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
             data-state={player.status} data-active={actor === player || undefined}
             aria-label={target ? "Cibler " + name(player.id) : undefined}
             disabled={!target} onClick={() => send({ targetId: player.id })}>
+            {info?.rating !== undefined && <small className="c7-rn">RN {Math.round(info.rating)}</small>}
             <PlayerAvatar id={info?.accountId ?? player.id} name={name(player.id)} accountId={info?.accountId}
               initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
             <span className="c7-name"><b>{name(player.id)}</b> · <strong>{player.total} pts</strong></span>
@@ -66,6 +68,7 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
           </button>;
         })}
         <div className="c7-piles">
+          {view.forced > 0 && <small className="c7-forced">Pioches forcées · {view.forced}</small>}
           <div>Pioche<Face /><b>{view.count}</b></div>
           <div>{pending ? "À attribuer" : "Défausse"}{pending || view.discard ?
             <Face card={pending ?? view.discard} /> : <span className="c7-card c7-empty" />}</div>
@@ -79,12 +82,13 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
         <h1>{phase === "results" ? "Manche " + view.round : phase === "finished" ? "Partie terminée" : "Partie interrompue"}</h1>
         {phase !== "abandoned" && <>
           <p>{(view.winners.length ? view.winners : view.roundWinners).map(name).join(" · ") || "Aucun vainqueur"}</p>
-          <table><thead><tr><th>Joueur</th><th>Manche</th><th>Total</th></tr></thead>
+          <table><thead><tr><th>Joueur</th><th>Manche</th><th>Total</th>{online && hub.tracked && !hub.isUnranked && <th>Δ RN</th>}</tr></thead>
             <tbody>{view.results?.slice().sort((a,b) => b.total - a.total).map(row =>
-              <tr key={row.id}><td>{name(row.id)}</td><td>+{row.points}</td><td>{row.total}</td></tr>)}</tbody>
+              <tr key={row.id}><td>{name(row.id)}</td><td>+{row.points}{row.bonus && <small> (+15)</small>}</td><td>{row.total}</td>
+                {online && hub.tracked && !hub.isUnranked && <td>{view.saving ? "…" : hub.roundRating?.deltas[row.id]?.toFixed(2) ?? "—"}</td>}</tr>)}</tbody>
           </table>
         </>}
-        {phase === "results" && (host ? <button onClick={() => send("next")}>Manche suivante</button> : <p>En attente de l’hôte</p>)}
+        {view.saving ? <p role="status">Enregistrement…</p> : phase === "results" && (host ? <button onClick={() => send("next")}>Manche suivante</button> : <p>En attente de l’hôte</p>)}
         <button className="c7-stop" onClick={quit}>Quitter la table</button>
       </div>}
     </section>

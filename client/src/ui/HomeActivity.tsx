@@ -5,7 +5,7 @@ type Activity = { onlinePlayers: number; rounds24h: number; roundsTotal: number 
 const format = new Intl.NumberFormat("fr");
 const display = (value: number | undefined) => value === undefined ? "—" : format.format(value);
 
-export default function HomeActivity({ ready, guestToken }: { ready: boolean; guestToken?: string }) {
+export default function HomeActivity({ ready, guestToken, card7 }: { card7?: boolean; ready: boolean; guestToken?: string }) {
   const [activity, setActivity] = useState<Activity>();
 
   useEffect(() => {
@@ -15,7 +15,7 @@ export default function HomeActivity({ ready, guestToken }: { ready: boolean; gu
     function refresh() {
       if (document.hidden || !socket.connected || pending) return;
       pending = true;
-      socket.timeout(5_000).emit("home:activity", guestToken, (error: Error | null, snapshot?: Activity) => {
+      socket.timeout(5_000).emit("home:activity", card7 ? { gameId: "card7", guestToken } : guestToken, (error: Error | null, snapshot?: Activity) => {
         pending = false;
         if (active && !error && snapshot) setActivity(snapshot);
       });
@@ -29,7 +29,7 @@ export default function HomeActivity({ ready, guestToken }: { ready: boolean; gu
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [ready, guestToken]);
+  }, [ready, guestToken, card7]);
 
   const onlinePlayers = activity?.onlinePlayers;
   return <p className="home-activity">

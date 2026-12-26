@@ -1,0 +1,52 @@
+import type { BotDifficulty } from "../hubTypes";
+import { score } from "./deck.ts";
+import { targets, type Game } from "./engine.ts";
+
+// Count only exposed cards. Never inspect a future draw.
+export function botChoice(game: Game, level: BotDifficulty, random = Math.random) {
+  const { seat, targetCard } = game.decision!;
+  const me = game.players[seat];
+  const simple = level === "beginner" || level === "easy";
+  const strategic = level === "expert";
+  const advanced = strategic || level === "standard";
+  if (targetCard) {
+    const ids = targets(game);
+    if (simple) return { targetId: ids[Math.floor(random() * ids.length)] };
+    const priority = (id: string) => {
+      const player = game.players.find(item => item.id === id)!;
+      const points = score(player.cards).points;
+      const threat = advanced ? player.total * .25 + points : points;
+      if (targetCard.kind === "chance") return -threat;
+      if (targetCard.kind === "last") return player.total * .1 - points;
+      if (targetCard.kind === "four" && player.cards.some(card => card.kind === "chance")) return threat - 25;
+      return threat;
+    };
+    return { targetId: ids.reduce((a,b) => priority(a) >= priority(b) ? a : b) };
+  }
+  const points = score(me.cards).points;
+  if (level === "beginner") return points >= 12 && random() < .55 ? "stop" : "draw";
+  if (level === "easy") return points >= 20 ? "stop" : "draw";
+  const numbers = me.cards.flatMap(card => card.kind === "number" ? [card.value] : []);
+  const protectedHand = me.cards.some(card => card.kind === "chance");
+  let risks = numbers.reduce((sum, n) => sum + Math.max(0, n - 1), 0);
+  let unknown = 94 - me.cards.length;
+  if (advanced) {
+    for (const other of game.players) {
+      if (other === me) continue;
+      unknown -= other.cards.length;
+      for (const card of other.cards) if (card.kind === "number" && numbers.includes(card.value)) risks--;
+    }
+    const lead = Math.max(...game.players.filter(p => p !== me && p.status !== "left")
+      .map(p => p.total + (p.status === "out" ? 0 : score(p.cards).points)));
+    if (me.total + points >= game.settings.goal && me.total + points > lead) return "stop";
+    if (lead >= game.settings.goal && me.total + points < lead) return "draw";
+    if (strategic && game.stock.length) {
+      unknown -= game.discard.length;
+      for (const card of game.discard) if (card.kind === "number" && numbers.includes(card.value)) risks--;
+    }
+  }
+  if (protectedHand || !points) return "draw";
+  const risk = risks / Math.max(1, unknown);
+  const gain = (me.cards.some(card => card.kind === "half") ? 3.5 : 7) + (numbers.length === 6 ? 15 : 0);
+  return risk * points > (1 - risk) * gain ? "stop" : "draw";
+}

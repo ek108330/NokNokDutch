@@ -1,3 +1,4 @@
+import { botChoice } from "../../shared/card7/bot.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deck, score, type Card } from "../../shared/card7/deck.ts";
@@ -163,5 +164,37 @@ test("Card7 : reconstitution de la pioche et refus d’une cible sécurisée", (
   assert.equal(play(game, { version: game.version, playerId: "1", action: "target", targetId: "0" }, 30000, random), false);
   act(game, 2);
   assert.equal(score(game.players[2].cards).points, 6);
+  conserved(game);
+});
+
+test("Card7 : les cinq stratégies ignorent l’ordre de la pioche", () => {
+  const game = setup([[10, 11, 12], [3, 5], [6]], [-8]);
+  for (const level of ["beginner","easy","standard-v2","standard","expert"] as const) {
+    const choice = botChoice(game, level, random);
+    game.stock.reverse();
+    assert.deepEqual(botChoice(game, level, random), choice);
+    game.stock.reverse();
+  }
+  act(game, "draw");
+  act(game, 1);
+  assert.equal(game.players[0].stats.sent, 1);
+  assert.equal(game.players[1].stats.received, 1);
+  act(game, "stop");
+  act(game, "stop");
+  act(game, "stop");
+  assert.ok(nextRound(game, 0, random));
+  assert.equal(game.history[0][0].stats.sent, 1);
+  assert.equal(game.players[0].stats.sent, 0);
+});
+
+test("Card7 : après un départ, zéro pour la manche et arrivée au tour suivant", () => {
+  const game = setup([[1], [3], [4]], [5,6,7]);
+  assert.ok(leave(game, "1", 0, random));
+  act(game, "stop");
+  act(game, "stop");
+  assert.equal(game.history[0][1].points, 0);
+  assert.ok(nextRound(game, 0, random, ["3"]));
+  assert.deepEqual(game.players.map(p => p.id), ["0","2","3"]);
+  assert.equal(game.players[2].total, 0);
   conserved(game);
 });

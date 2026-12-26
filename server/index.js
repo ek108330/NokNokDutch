@@ -64,8 +64,11 @@ const hubSync = process.env.FICODUTCH_HUB_SYNC === "legacy" ? null : createHubSy
 app.get("/healthz", (_request, response) => response.json({ status: "online" }));
 let matchStore;
 let tournamentService;
-const homeRoundTotals = createReadCache({ maxEntries: 1, ttlMs: 30_000 });
-const card7 = require("./card7").card7Tables(getHub, broadcastHubs);
+const homeRoundTotals = createReadCache({ maxEntries: 2, ttlMs: 30_000 });
+let card7Store;
+const ratingFor = (id, gameId) => (gameId === "card7" ? card7Store : matchStore)?.getRating(id);
+const card7 = require("./card7").card7Tables(getHub, broadcastHubs, data => card7Store.record(data),
+  hub => withHubSeats(hub, () => replaceWaitingBots(hub)).then(broadcastHubs).catch(error => console.error("Placement Card7", error.name)));
 const tracksMatches = (hub) => !!matchStore && !!hub?.tracked && hub.gameId !== "card7";
 let accountDatabase;
 const closing = new Set();
@@ -775,7 +778,7 @@ async function decideFriendInvitation(socket, request) {
   }
   const checkedMatch = tracksMatches(hub) && hub.gameStarted && !hub.gameFinished ? matchId(hub) : null;
   const [friends, rating, alreadyPlayed] = await Promise.all([
-    acceptedFriends(accountDatabase, invite.senderAccountId, [identity.id]), matchStore?.getRating(identity.id),
+    acceptedFriends(accountDatabase, invite.senderAccountId, [identity.id]), ratingFor(identity.id, hub.gameId),
     checkedMatch ? matchStore.hasSeat(checkedMatch, identity.id) : false,
   ]);
   const result = await withHubSeats(hub, async () => {
@@ -899,11 +902,13 @@ io.on("connection", (socket) => {
 
   onEvent("hubs:watch", (enabled) => hubSync?.watch(socket, enabled));
   onEvent("hub:preview-watch", (id) => hubSync?.watchPreview(socket, id));
-  onEvent("home:activity", (guestToken, acknowledge) => {
+  onEvent("home:activity", (input, acknowledge) => {
+    const isCard7 = input?.gameId === "card7";
+    const guestToken = isCard7 ? input.guestToken : input;
     if (typeof acknowledge !== "function") return;
     if (guestToken) socket.data.guest = guestSessions.read(guestToken);
-    const totals = homeRoundTotals.get("home", () => matchStore?.getRoundTotals() ?? { rounds24h: 0, roundsTotal: 0 });
-    const extra = tournamentService?.isAllowed(accountIdentity(socket)) ? tournamentService.totals() : undefined;
+    const totals = homeRoundTotals.get(isCard7 ? "card7" : "home", () => (isCard7 ? card7Store : matchStore)?.getRoundTotals() ?? { rounds24h: 0, roundsTotal: 0 });
+    const extra = !isCard7 && tournamentService?.isAllowed(accountIdentity(socket)) ? tournamentService.totals() : undefined;
     void Promise.all([totals, extra]).then(([rounds, tournament]) => acknowledge({ onlinePlayers: countOnlinePlayers(),
       rounds24h: rounds.rounds24h + (tournament?.rounds24h ?? 0), roundsTotal: rounds.roundsTotal + (tournament?.roundsTotal ?? 0) }), (error) => {
       console.error("Statistiques de l’accueil indisponibles :", error.code ?? error.name);
@@ -1033,7 +1038,7 @@ io.on("connection", (socket) => {
     const { hub } = current;
     try {
       const changed = await withHubSeats(hub, async () => {
-        if (!canChangeGame(current, request, gameModules) || findPlayerHub(socket.id)?.hub !== hub) return false;
+        if (hub.card7?.saving || !canChangeGame(current, request, gameModules) || findPlayerHub(socket.id)?.hub !== hub) return false;
         closing.add(hub.id);
         try {
           const defaults = gameModules.get(request.gameId).defaults();
@@ -1053,9 +1058,12 @@ io.on("connection", (socket) => {
                 undefined, getBotDifficultyHistory(hub), getLastRoundBots(hub, through), "game-change")) return false;
             }
           }
+          const ratings = await Promise.all(hub.players.map(async player => [player,
+            player.accountId && !player.isBot ? await ratingFor(player.accountId, request.gameId) : undefined]));
           hubGameplay.drop(hub);
           card7.drop(hub);
           changeHubGame(hub, request.gameId, defaults);
+          for (const [member, rating] of ratings) member.rating = rating;
           return true;
         } finally {
           closing.delete(hub.id);
@@ -1071,7 +1079,7 @@ io.on("connection", (socket) => {
       if (tournamentService?.isAllowed(identity) && await tournamentService.store.hasActive(identity.id)) {
         return socket.emit("hub:error", "Termine ta manche de tournoi avant de créer un Hub.");
       }
-      const rating = identity.id ? await matchStore?.getRating(identity.id) : undefined;
+      const rating = identity.id ? await ratingFor(identity.id, data?.gameId) : undefined;
       if (!socket.connected || socket.data.offlineMode) return;
       const membership = createHub(socket.id, identity.pseudo, identity.id, !!matchStore, identity.avatarStyle,
         rating, { ...identity, gameId: data?.gameId });
@@ -1165,7 +1173,7 @@ io.on("connection", (socket) => {
       if (tournamentService?.isAllowed(identity) && await tournamentService.store.hasActive(identity.id)) {
         return socket.emit("hub:error", "Termine ta manche de tournoi avant de rejoindre un Hub.");
       }
-      const rating = identity.id ? await matchStore?.getRating(identity.id) : undefined;
+      const rating = identity.id ? await ratingFor(identity.id, getHub(hubId)?.gameId) : undefined;
       const hub = getHub(hubId);
       const id = tracksMatches(hub) && hub.gameStarted ? matchId(hub) : null;
       const returnToken = typeof data.returnToken === "string" && data.returnToken.length === 43 ? data.returnToken : undefined;
@@ -1656,7 +1664,10 @@ io.on("connection", (socket) => {
     console.log("Paramètres du Hub modifiés :", hub.name);
   });
 
-  onEvent("card7:play", request => card7.action(findPlayerHub(socket.id), request));
+  onEvent("card7:play", request => {
+    const current = findPlayerHub(socket.id);
+    if (current && !closing.has(current.hub.id)) card7.action(current, request);
+  });
 
   onEvent("hub:start", async (request, acknowledge) => {
     const current = findPlayerHub(socket.id);
@@ -1824,6 +1835,22 @@ async function start() {
       invalidateRankings();
       invalidateFriendProfiles();
     }, (id) => tournaments?.canPlayTournament(tournamentOptions, id), tournamentOptions?.publicFrom, pilot);
+    card7Store = await require("./card7Store").createCard7Store(gameDatabase(db, "card7"));
+    app.get("/api/card7/ranking", async (_request, response) => response.json(await card7Store.ranking()));
+    app.get("/api/card7/profile/:id", async (request, response) => {
+      const id = request.params.id;
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return response.sendStatus(404);
+      const { rows: [player] } = await db.query("SELECT display_name FROM accounts WHERE id=$1 AND NOT is_demo_bot", [id]);
+      if (!player) return response.sendStatus(404);
+      const { stats, rating } = await card7Store.profile(id);
+      response.json({ name: player.display_name, stats, rating });
+    });
+    app.get("/api/card7/profile", async (request, response) => {
+      response.set("Cache-Control", "no-store");
+      const session = await readAccount(request.headers);
+      if (!session) return response.status(401).json({ error: "Connecte-toi pour retrouver tes résultats." });
+      response.json(await card7Store.profile(session.account.id));
+    });
     await backfillRewards(db);
     // The previous server can still write old-format rounds while Render switches traffic.
     setTimeout(() => void backfillRewards(db).then((ids) => {

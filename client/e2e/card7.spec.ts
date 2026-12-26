@@ -92,3 +92,35 @@ test("Card7 retrouve la table locale après rechargement", async ({ page }) => {
   await resolveTableDeparture(page);
   await expect(page.locator(".c7-screen")).toHaveCount(0);
 });
+
+test("un arrivant Card7 attend la manche suivante et conserve sa place", async ({ browser, baseURL }) => {
+  const host = await browser.newPage({ baseURL });
+  const guest = await browser.newPage({ baseURL, viewport: { width: 360, height: 640 }, deviceScaleFactor: 3, hasTouch: true });
+  try {
+    await host.goto("/");
+    await host.getByRole("button", { name: "Jeux", exact: true }).click();
+    await host.getByRole("button", { name: "Card7", exact: true }).click();
+    await host.getByRole("button", { name: "Créer un Hub" }).click();
+    await host.getByRole("button", { name: "Ajouter un bot" }).click();
+    await host.getByRole("button", { name: "Lancer la partie" }).click();
+    await expect(host.locator(".c7-screen")).toBeVisible();
+    await guest.goto("/");
+    await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
+    await expect(guest.locator(".c7-screen")).toBeVisible();
+    await expect(guest.locator(".c7-actions button")).toHaveCount(0);
+    const next = host.getByRole("button", { name: "Manche suivante" });
+    for (let i=0; i<120 && !await next.isVisible(); i++) {
+      const choice = host.locator(".c7-seat:enabled, .c7-actions .c7-stop").first();
+      if (await choice.isVisible()) await choice.click();
+      await host.waitForTimeout(180);
+    }
+    await next.click();
+    await expect(guest.locator(".c7-seat")).toHaveCount(3);
+    await expect(guest.getByText("Tu joues à la prochaine manche")).toHaveCount(0);
+    for (const page of [guest, host]) {
+      const dialog = await openSettings(page);
+      await dialog.getByRole("button", { name: "Quitter la table", exact: true }).click();
+      await resolveTableDeparture(page);
+    }
+  } finally { await host.close(); await guest.close(); }
+});

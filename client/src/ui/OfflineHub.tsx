@@ -1,3 +1,4 @@
+import { counters } from "../../../shared/card7/engine";
 import { Card7Table } from "./Card7";
 import { automatic, choose, createCard7, project } from "../../../shared/card7/view";
 import { selectedGame } from "../config/games";
@@ -74,7 +75,10 @@ type Props = {
 export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, publish, onLegacyGame, endGameRef, onPersonalStats, onRequestLeave, playSound, playCue, vibrate }: Props) {
   const theme = usePersonalTheme();
   const [hub, setHub] = useState(initial.hub);
-  const [card7, setCard7] = useState(initial.card7);
+  const [card7, setCard7] = useState(() => initial.card7 && {
+    ...initial.card7,
+    players: initial.card7.players.map(p => ({ ...p, stats: p.stats ?? counters() })),
+  });
   useEffect(() => {
     if (!card7?.decision) return;
     const actor = card7.players[card7.decision.seat];

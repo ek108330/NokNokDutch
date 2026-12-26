@@ -144,7 +144,8 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
     <section className="home-panel lobby-panel" aria-labelledby="lobby-title">
       <header className="lobby-heading">
         <h1 id="lobby-title">{hub.name}</h1>
-        <button type="button" className="lobby-ranking-mode" disabled={card7 || !isHost || !connected || hub.gameStarted}
+        <button type="button" className="lobby-ranking-mode" disabled={(card7 && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
+          title={card7 && hub.isUnranked ? "Entraînement sans effet sur le RN, les statistiques et les médailles" : undefined}
           aria-pressed={!!hub.isUnranked} aria-label={hub.isUnranked ? "Mode de classement : Non classé" : "Mode de classement : Classé"}
           onClick={() => onUpdate(hub.variants, hub.endThreshold, { isUnranked: !hub.isUnranked })}>
           {hub.isUnranked ? "Non classé" : "Classé"}
@@ -203,7 +204,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
                       event.stopPropagation();
                       setSelection({ id: player.id, mode: "manage" });
                     }}><Ellipsis size={16} aria-hidden="true" /></button>}
-                  {!card7 && !player.isBot && player.connected && player.rating !== undefined && <RatingBadge className="lobby-rn" rating={player.rating} ratingAt={player.ratingAt} />}
+                  {!player.isBot && player.connected && player.rating !== undefined && <RatingBadge className="lobby-rn" rating={player.rating} ratingAt={player.ratingAt} />}
                 </PlayerTile>
               );
             })}
