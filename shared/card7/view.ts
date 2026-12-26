@@ -12,10 +12,13 @@ export function createCard7(hub: Hub, now: number) {
   });
 }
 
-export function project(game: Game) {
+export function project(game: Game, nextAt?: number) {
+  const effects = game.stack.flatMap(t => t.action !== "draw" && t.effect ? [t.effect] : []);
+  const discard = game.discard.findLast(card => !effects.some(e => e.card.id === card.id));
   return {
+    nextAt, effects,
     motion: game.motion, saving: false, forced: game.stack.filter(t => t.forced).length, version: game.version, phase: game.phase, decision: game.decision, players: game.players,
-    count: game.stock.length, discard: game.discard.at(-1), options: targets(game),
+    count: game.stock.length, discard, options: targets(game),
     winners: game.winners, roundWinners: game.roundWinners,
     round: game.history.length + Number(game.phase === "playing"),
     results: game.phase === "playing" ? undefined : game.history.at(-1),

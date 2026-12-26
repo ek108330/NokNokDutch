@@ -55,8 +55,8 @@ function MotionBatch(props: Props) {
       const rect = element.getBoundingClientRect();
       return [rect.left + rect.width / 2 - bounds.left, rect.top + rect.height / 2 - bounds.top];
     };
-    const step = Math.min(115, 500 / Math.max(1, moves.length - 1));
-    moves.forEach(({ player, card, kind }, index) => {
+    const step = Math.min(145, 570 / Math.max(1, moves.length - 1));
+    moves.forEach(({ player, card, kind, source }, index) => {
       const item = root.children[index];
       const seat = seats.find(node => node.dataset.player === player);
       if (!seat || !item || !piles[1]) return;
@@ -78,10 +78,11 @@ function MotionBatch(props: Props) {
       }
       const flying = item.querySelector(".c7-flight");
       if (!flying || reduced) return;
+      if (kind === "discard" && table.querySelector('.c7-effect-card [data-card="' + card.id + '"]')) return;
       const hand = seat.querySelector(".c7-hand")!;
       const destination = hand.querySelector('[data-card="' + card.id + '"]');
-      const from = kind === "discard" ? hand : kind === "assign" ? piles[1] : piles[0];
-      const to = kind === "discard" || kind === "reveal" ? piles[1] : destination ?? hand;
+      const from = kind === "discard" ? hand : kind === "assign" ? seats.find(node => node.dataset.player === source) ?? hand : piles[0];
+      const to = kind === "discard" ? piles[1] : kind === "reveal" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? hand : destination ?? hand;
       const [x,y] = point(from);
       const [u,v] = point(to);
       const pose = (a: number,b: number,angle: number,scale: number) =>
@@ -91,8 +92,8 @@ function MotionBatch(props: Props) {
         { opacity: 1, offset: .13 },
         { opacity: 1, transform: pose((x+u)/2,(y+v)/2-18,6,1.08), offset: .48 },
         { opacity: 0, transform: pose(u,v,0,.75) },
-      ], delay, 410);
-      if (destination && to === destination) play(destination, [{ opacity: 0 }, { opacity: 1 }], delay + 240, 150);
+      ], delay, 530);
+      if (destination && to === destination) play(destination, [{ opacity: 0 }, { opacity: 1 }], delay + 330, 150);
     });
     const timer = window.setTimeout(() => finish(true), 2100);
     return () => { window.clearTimeout(timer); animations.forEach(animation => animation.cancel()); };

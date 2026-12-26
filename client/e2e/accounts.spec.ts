@@ -3077,7 +3077,6 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
     await expect(page.locator(".brand img").first()).toHaveAttribute("alt", name);
   }
   await changeGame("Card7");
-  await page.getByRole("button", { name: "Mode de classement : Non classé" }).click();
   await expect(page.getByRole("button", { name: "Mode de classement : Classé" })).toBeVisible();
   await page.getByRole("button", { name: "Ajouter un bot" }).click();
   await game(page).click();
@@ -3086,7 +3085,7 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   const result = page.locator(".c7-results");
   for (let i=0; i<120 && !await result.isVisible(); i++) {
-    const choice = page.locator(".c7-seat:enabled, .c7-actions .c7-stop").first();
+    const choice = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
     if (await choice.isVisible()) await choice.click();
     await page.waitForTimeout(200);
   }
@@ -3100,12 +3099,40 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await page.getByRole("button", { name: "Mes stats" }).click();
   await expect(page.locator(".c7-progress section").filter({hasText: /^Manches1$/})).toBeVisible();
   await page.screenshot({ path: info.outputPath("statistiques.png") });
-  await page.getByText("Historique des manches →").click();
-  await expect(page.getByText(/Manche 1 ·/)).toBeVisible();
+  await page.getByRole("button", { name: "Accueil" }).click();
   await page.getByRole("button", { name: "Médailles" }).click();
   await expect(page.locator(".c7-progress section")).toHaveCount(12);
   await page.screenshot({ path: info.outputPath("medailles.png") });
+  await page.getByRole("button", { name: "Accueil" }).click();
   await page.getByRole("button", { name: "Classement" }).click();
   await expect(page.getByRole("heading", { name: "Classement" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /SeptOrTest/ })).toHaveCount(0);
+  await expect(page.getByRole("row").filter({hasText:"SeptOrTest"})).toContainText("H-24");
+  await page.screenshot({ path: info.outputPath("classement.png") });
+});
+
+test("Card7 synchronise une manche hors ligne une seule fois après reconnexion", async ({page}) => {
+  await page.setViewportSize({width:360,height:800});
+  await signIn(page, "SeptLocal", true);
+  const click = (name: string) => page.getByRole("button", { name, exact:true }).click();
+  await click("Jeux");
+  await click("Card7");
+  await page.getByRole("switch", { name: "Mode hors ligne" }).click();
+  await click("Créer un hub hors ligne");
+  await click("Ajouter un bot");
+  await click("Lancer la partie");
+  await expect(page.locator(".c7-seat")).toHaveCount(2);
+  await page.context().setOffline(true);
+  for (let i=0; i<100 && !await page.locator(".c7-results").isVisible(); i++) {
+    const action = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
+    if (await action.isVisible()) await action.click();
+    await page.waitForTimeout(200);
+  }
+  await expect(page.locator(".c7-results")).toBeVisible();
+  await page.context().setOffline(false);
+  await page.reload();
+  const profile = async () => (await page.request.get("http://127.0.0.1:15301/api/card7/profile")).json();
+  await expect.poll(profile,{timeout:10000}).toMatchObject({rating:50,stats:{rounds:1}});
+  await page.reload();
+  await expect(page.locator(".c7-results")).toBeVisible();
+  expect(await profile()).toMatchObject({rating:50,stats:{rounds:1}});
 });

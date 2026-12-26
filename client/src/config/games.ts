@@ -10,7 +10,7 @@ export const games = catalog.map(game => ({ ...game, logo: logos[game.id] }));
 export const selectedGame = (id?: string | null) => games.find(game => game.id === id) ?? games[0];
 const storageKey = "cardz-game";
 
-export function useGameSelection(enabled: boolean, hubs: HubListing[]) {
+export function useGameSelection(enabled: boolean, hubs: HubListing[], changeHub?: (id: string) => void) {
   const [game, setGame] = useState(() => {
     try { return selectedGame(localStorage.getItem(storageKey)); }
     catch { return games[0]; }
@@ -25,7 +25,8 @@ export function useGameSelection(enabled: boolean, hubs: HubListing[]) {
   const gestures = {
     onTouchStart(event: TouchEvent) {
       swipe.current = null;
-      if (!enabled || games.length < 2 || event.touches.length !== 1 ||
+      if (changeHub && !(event.target as Element).closest('.brand, #lobby-title')) return;
+      if ((!enabled && !changeHub) || games.length < 2 || event.touches.length !== 1 ||
           (event.target as Element).closest("dialog, input, button, a, select")) return;
       const touch = event.touches[0];
       swipe.current = { x: touch.clientX, y: touch.clientY };
@@ -34,11 +35,11 @@ export function useGameSelection(enabled: boolean, hubs: HubListing[]) {
     onTouchEnd(event: TouchEvent) {
       const start = swipe.current;
       swipe.current = null;
-      if (!start || !enabled) return;
+      if (!start || (!enabled && !changeHub)) return;
       const dx = event.changedTouches[0].clientX - start.x;
       const dy = event.changedTouches[0].clientY - start.y;
       if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5)
-        setGame(games[(games.indexOf(game) - Math.sign(dx) + games.length) % games.length]);
+        (changeHub ?? selectGame)(games[(games.indexOf(game) - Math.sign(dx) + games.length) % games.length].id);
     },
   };
   return { game, selectGame, gestures, orderedHubs };

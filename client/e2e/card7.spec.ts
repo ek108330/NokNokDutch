@@ -25,6 +25,17 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
     await expect(guest.getByRole("button", { name: "45 s" })).toHaveAttribute("aria-pressed", "true");
     await expect(host.locator(".lobby-players li")).toHaveCount(2);
+    for (const [selector, name] of [[".brand","NokNokDutch"], ["#lobby-title","Card7"]]) {
+      await host.locator(selector).evaluate(node => {
+        for (const type of ["touchstart", "touchend"]) {
+          const touch = new Touch({ identifier: 1, target: node, clientX: type === "touchstart" ? 220 : 80, clientY: 40 });
+          node.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: [touch], changedTouches: [touch] }));
+        }
+      });
+      await expect(guest.locator(".brand img").first()).toHaveAttribute("alt", name);
+      await expect(host.locator(".lobby-players li")).toHaveCount(2);
+    }
+    await expect(host.getByRole("button", { name: "30 s" })).toHaveAttribute("aria-pressed","true");
     await host.screenshot({ path: info.outputPath("hub.png"), scale: "css" });
     for (let i = 0; i < 4; i++) await host.getByRole("button", { name: "Ajouter un bot" }).click();
     await expect(host.locator(".lobby-players li")).toHaveCount(6);
@@ -38,19 +49,18 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
       observer.observe(document.body, { childList: true, subtree: true });
     });
     await host.getByRole("button", { name: "Lancer la partie" }).click();
-    for (const page of [host, guest]) await expect(page.locator("body")).toHaveAttribute("data-saw-card7-move", "yes");
     for (const page of [host, guest]) await expect(page.locator(".c7-seat")).toHaveCount(6);
     for (let step = 0; step < 160; step++) {
-      if (await host.getByRole("button", { name: "Encore", exact: true }).isVisible()) break;
+      if (await host.getByRole("button", { name: "Piocher", exact: true }).isVisible()) break;
       for (const page of [host, guest]) {
-        const choice = page.locator(".c7-seat:enabled, .c7-actions button.c7-stop").first();
+        const choice = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
         if (await choice.isVisible()) await choice.click();
       }
       const next = host.getByText("Manche suivante", { exact: true });
       if (await next.isVisible()) await next.click();
       await host.waitForTimeout(180);
     }
-    await expect(host.getByText("Encore", { exact: true })).toBeVisible();
+    await expect(host.getByText("Piocher", { exact: true })).toBeVisible();
     await expect(guest.locator(".c7-piles div > b")).toHaveText(await host.locator(".c7-piles div > b").innerText());
     await guest.screenshot({ path: info.outputPath("bureau.png") });
     for (const [width, height] of [[360, 640], [360, 780], [360, 800], [800, 360]]) {
@@ -61,8 +71,9 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     }
     await host.setViewportSize({ width: 360, height: 780 });
     const remaining = await host.locator(".c7-piles div > b").innerText();
-    await host.getByText("Encore", { exact: true }).click();
+    await host.getByText("Piocher", { exact: true }).click();
     await expect(guest.locator(".c7-piles div > b")).not.toHaveText(remaining);
+    for (const page of [host, guest]) await expect(page.locator("body")).toHaveAttribute("data-saw-card7-move", "yes");
     const settings = await openSettings(host);
     await settings.getByRole("button", { name: "Règles du jeu" }).click();
     await expect(host.locator(".c7-samples button")).toHaveCount(19);
@@ -123,7 +134,7 @@ test("un arrivant Card7 attend la manche suivante et conserve sa place", async (
     await expect(guest.locator(".c7-actions button")).toHaveCount(0);
     const next = host.getByRole("button", { name: "Manche suivante" });
     for (let i=0; i<120 && !await next.isVisible(); i++) {
-      const choice = host.locator(".c7-seat:enabled, .c7-actions .c7-stop").first();
+      const choice = host.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
       if (await choice.isVisible()) await choice.click();
       await host.waitForTimeout(180);
     }
@@ -150,7 +161,7 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
     await click("Ajouter un bot");
     await click("45 s");
     // Use a local test save to put the last decision under deterministic control.
-    for (const draw of [6, 7]) {
+    for (const draw of [0, 6, 7]) {
       await page.evaluate(async draw => {
         const db = await new Promise<IDBDatabase>(resolve => {
           const open = indexedDB.open("noknokdutch-offline");
@@ -163,11 +174,11 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
           const saved = get.result;
           const number = (value: number, id = value) => ({ id, kind: "number", value });
           const players = saved.hub.players.map(({id}: {id:string},i:number) => ({
-            id, total: i ? 0 : 90, status: i ? "stopped" : "active",
+            id, total: i ? 0 : 90, status: i && draw ? "stopped" : "active",
             cards: i ? [number(12)] : [1,2,3,4,5,6].map(value => number(value)),
           }));
           saved.card7 = { settings: { goal: 100, seconds: 45 }, players, first: 0, next: 1, version: 5,
-            history: [], phase: "playing", winners: [], roundWinners: [], stock: [number(draw,20)], discard: [], stack: [],
+            history: [], phase: "playing", winners: [], roundWinners: [], stock: [draw ? number(draw,20) : { kind: "four", id: 21 }], discard: [], stack: [],
             decision: { seat: 0, deadline: Date.now()+45000 } };
           store.put(saved, "current");
         };
@@ -175,7 +186,15 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         db.close();
       },draw);
       await page.reload();
-      await click("Encore");
+      await click("Piocher");
+      if (!draw) {
+        await expect(page.locator(".c7-effect")).toContainText("Quatre à la suite");
+        await expect(page.locator('.c7-seat[data-seat="0"] .c7-effect-card')).toBeVisible();
+        await expect(page.locator(".c7-piles .c7-empty")).toBeVisible();
+        await page.waitForTimeout(600);
+        await page.screenshot({path: info.outputPath("effet.png"), scale:"css"});
+        continue;
+      }
       const effect = page.locator(".c7-callout");
       await expect(effect).toContainText(draw === 7 ? "Sept d’or" : "Doublon");
       await page.waitForTimeout(425);
@@ -219,7 +238,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
           const target = table.querySelector<HTMLButtonElement>(".c7-seat:enabled");
           const next = table.querySelector<HTMLButtonElement>(".c7-results button:not(.c7-stop)");
           const stop = table.querySelectorAll('.c7-seat[data-seat="0"] .c7-hand .c7-card').length >= 3;
-          const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions button");
+          const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions .c7-draw");
           (target ?? next ?? action)?.click();
         }, 230);
       });

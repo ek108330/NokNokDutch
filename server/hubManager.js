@@ -725,6 +725,7 @@ function finishManualResume(hub, resumeAt, now = Date.now()) {
 }
 
 function changeHubGame(hub, gameId, defaults) {
+  const common = { botDifficulty: hub.botDifficulty ?? defaults.botDifficulty, isUnranked: gameId === "card7" && !hub.tracked || !!hub.isUnranked };
   for (const map of [departedPlayers, publishedVariantRounds, botParticipants, botDifficultyHistory,
     roundBotConfigurations, lastPlayedBotRound]) map.delete(hub);
   for (const key of ["seconds", "card7", "manualPause", "roundRating", "resultsRound", "startingRound", "restartAt",
@@ -736,7 +737,7 @@ function changeHubGame(hub, gameId, defaults) {
   }
   hub.gameNumber++;
   hub.clockVersion++;
-  Object.assign(hub, defaults, { gameId, gameStarted: false, gameFinished: false });
+  Object.assign(hub, defaults, common, { gameId, gameStarted: false, gameFinished: false });
 }
 
 function startHubGame(socketId, request) {

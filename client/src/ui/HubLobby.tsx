@@ -145,7 +145,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
       <header className="lobby-heading">
         <h1 id="lobby-title">{hub.name}</h1>
         <button type="button" className="lobby-ranking-mode" disabled={(card7 && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
-          title={card7 && hub.isUnranked ? "Entraînement sans effet sur le RN, les statistiques et les médailles" : undefined}
+          title={card7 && hub.isUnranked ? "Entraînement sans effet sur le RN" : undefined}
           aria-pressed={!!hub.isUnranked} aria-label={hub.isUnranked ? "Mode de classement : Non classé" : "Mode de classement : Classé"}
           onClick={() => onUpdate(hub.variants, hub.endThreshold, { isUnranked: !hub.isUnranked })}>
           {hub.isUnranked ? "Non classé" : "Classé"}

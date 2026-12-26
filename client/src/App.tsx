@@ -238,7 +238,16 @@ function App() {
   }, [activeMatchId]);
   const unseenRewards = rewards.data?.badges.some(({ unseen }) => unseen) || (tournamentNotifications && tournamentData?.rewardEvents?.some(({ unseen }) => unseen));
   const theme = "standard";
-  const { game, selectGame, gestures, orderedHubs } = useGameSelection(homeEntry && !session, hubs);
+  function changeHubGame(gameId: string) {
+    if (!currentHub) return;
+    if (gameId === currentHub.gameId) return;
+    const state = hostRoundRef.current?.state;
+    socket.emit("hub:change-game", { hubId: currentHub.id, gameId, gameNumber: currentHub.gameNumber,
+      roundNumber: currentHub.resultsRound, boundary: state?.journal ? roundBoundary(state) : undefined },
+      (ok: boolean) => { if (!ok) setSessionNotice("Le changement de jeu est indisponible."); });
+  }
+  const { game, selectGame, gestures, orderedHubs } = useGameSelection(homeEntry && !session, hubs,
+    currentHub && !currentHub.gameStarted && currentHub.hostId === playerId && networkReady ? changeHubGame : undefined);
   const card7 = (currentHub?.gameId ?? offlineTable?.hub.gameId ?? game.id) === "card7";
 
   useEffect(() => {
@@ -1264,7 +1273,7 @@ function App() {
     }
     if (match && accountSession) return deferScreen(<MatchArchive key={path} id={match} tableSummary={!!tableMatch} {...archiveProps} />);
     if (path === "/mes-parties" && accountSession) return deferScreen(<RecentMatches {...archiveProps} />);
-    if (currentHub?.card7) return <Card7Table hub={currentHub} view={currentHub.card7} playerId={playerId}
+    if (currentHub?.card7) return <Card7Table playSound={playSound} hub={currentHub} view={currentHub.card7} playerId={playerId}
       settings={settings} quit={requestHubDeparture} send={choice => {
         if (networkReady) socket.emit("card7:play", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
           version: currentHub.card7?.version, choice });
@@ -1507,13 +1516,7 @@ function App() {
         playSound={playSound} completed={tutorialProgress} onChapterComplete={recordTutorialChapter} />)}
       <FriendHubInvitations available={!!account && networkReady && !offlineMode && !offlineTable && !tournamentData?.active && !(currentHub?.gameStarted && !currentHub.gameFinished)}
         onJoin={() => navigate("/")} />
-      {currentHub && games.length > 1 && <HomeGames dialog={gamesDialog} selected={game.id} onSelect={gameId => {
-        if (gameId === game.id) return;
-        const state = hostRoundRef.current?.state;
-        socket.emit("hub:change-game", { hubId: currentHub.id, gameId, gameNumber: currentHub.gameNumber,
-          roundNumber: currentHub.resultsRound, boundary: state?.journal ? roundBoundary(state) : undefined },
-          (ok: boolean) => { if (!ok) setSessionNotice("Le changement de jeu est indisponible."); });
-      }} />}
+      {currentHub && games.length > 1 && <HomeGames dialog={gamesDialog} selected={game.id} onSelect={changeHubGame} />}
       <GameSettings onGames={games.length > 1 && currentHub && currentHub.hostId === playerId && networkReady &&
         (!currentHub.card7?.saving && (!currentHub.gameStarted || currentHub.gameFinished || (currentHub.resultsRound !== undefined && !currentHub.startingRound)))
         ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}

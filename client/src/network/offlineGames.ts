@@ -9,6 +9,7 @@ import type { matchStatistics } from "../game/matchStatistics";
 
 export type OfflineIdentity = { id: string; name: string; avatarStyle?: number; accountId?: string };
 export type OfflineTable = {
+  queuedRounds?: number;
   card7?: import("../../../shared/card7/engine").Game;
   localOnly?: boolean;
   hub: Hub;
@@ -85,7 +86,31 @@ export async function readOfflineTable() {
 }
 
 export function saveOfflineTable(table: OfflineTable) {
-  return transaction("tables", "readwrite", (tx) => tx.objectStore("tables").put(table, "current"));
+  const { card7, hub, owner } = table;
+  if (!card7?.history.length) return transaction("tables", "readwrite", tx => tx.objectStore("tables").put(table, "current"));
+  return transaction(["tables", "results"], "readwrite", tx => {
+    const match = hub.id + ":" + hub.gameNumber;
+    const tables = tx.objectStore("tables");
+    const previous = tables.get("current");
+    previous.onsuccess = () => {
+      const prior: OfflineTable | undefined = previous.result;
+      const queued = prior?.hub.id === hub.id && prior.hub.gameNumber === hub.gameNumber ? prior.queuedRounds ?? 0 : 0;
+      card7.history.slice(queued).forEach((round, i) => {
+        const number = queued + i + 1;
+        const row = round.find(p => p.id === owner.id);
+        if (!row) return;
+        const finished = number === card7.history.length && card7.phase === "finished";
+        const best = Math.max(...round.filter(p => p.status !== "out" && p.status !== "left").map(p => p.points));
+        tx.objectStore("results").put({
+          id: "card7:" + match + ":" + number, gameId: "card7", ownerId: owner.accountId,
+          match, number, endedAt: Date.now(), players: [{ id: owner.id }],
+          row: { ...row, finished, won: finished && card7.winners.includes(owner.id), roundWon: row.points === best && row.status !== "out" },
+        });
+      });
+      tables.put({ ...table, queuedRounds: card7.history.length }, "current");
+    };
+    return previous;
+  });
 }
 
 export function saveHandoff(value: SavedHandoff) {
@@ -142,7 +167,7 @@ export async function syncOfflineResults(accountId: string, signal: AbortSignal)
     if (signal.aborted) break;
     if (result.ownerId !== accountId) continue;
     try {
-      await request("/matches/offline", { method: "POST", body: JSON.stringify(result), signal });
+      await request(result.gameId === "card7" ? "/card7/offline" : "/matches/offline", { method: "POST", body: JSON.stringify(result), signal });
       await transaction("results", "readwrite", (tx) => tx.objectStore("results").delete(result.id));
     } catch (error) {
       if (error instanceof AccountRequestError && error.status === 422) continue;

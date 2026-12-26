@@ -9,16 +9,19 @@ type Player = {
   status: "active" | "stopped" | "out" | "left";
   stats: ReturnType<typeof counters>;
   cards: Card[];
+  voluntary?: boolean;
+  drawn?: boolean;
   total: number;
 };
 export type Move = {
+  source?: string;
   kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "save" | "out" | "seven";
   player: string;
   card: Card;
 };
-type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean };
+type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; effect?: { player: string; card: Card } };
 type Decision = { seat: number; deadline: number; targetCard?: Card };
-type Result = { stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
+type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
 type Settings = { goal: 100 | 200 | 300; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
   motion?: { at: number; moves: Move[] };
@@ -43,9 +46,6 @@ type Command = { version: number; playerId: string } & (
 
 function deal(game: Game, now: number, random: () => number) {
   game.next = game.first;
-  for (let offset = game.players.length - 1; offset >= 0; offset--) {
-    game.stack.push({ action: "draw", initial: true, seat: (game.first + offset) % game.players.length });
-  }
   resolve(game, now, random);
 }
 
@@ -55,7 +55,7 @@ export function start(ids: string[], now: number, random: () => number,
       ids.some(id => !id) || ![100, 200, 300].includes(settings.goal) ||
       ![15, 30, 45, 60].includes(settings.seconds)) throw new Error("Configuration Card7 invalide");
   const game: Game = {
-    motion: { at: now, moves: [] }, settings: { ...settings }, players: ids.map(id => ({ id, status: "active", cards: [], total: 0, stats: counters() })),
+    motion: { at: now, moves: [] }, settings: { ...settings }, players: ids.map(id => ({ id, status: "active", drawn: false, cards: [], total: 0, stats: counters() })),
     stock: shuffle(deck(), random), discard: [], stack: [], first: Math.floor(random() * ids.length),
     next: 0, version: 1, decision: null, history: [], roundWinners: [], winners: [], phase: "playing",
   };
@@ -77,15 +77,16 @@ function move(game: Game, kind: Move["kind"], seat: number, card: Card) {
   game.motion?.moves.push({ kind, player: game.players[seat].id, card });
 }
 
-function assign(game: Game, card: Card, seat: number) {
-  move(game, "assign", seat, card);
+function assign(game: Game, card: Card, seat: number, source: number) {
+  game.motion?.moves.push({ kind: "assign", player: game.players[seat].id, source: game.players[source].id, card });
   if (card.kind === "last" || card.kind === "four") {
     move(game, "discard", seat, card);
     game.discard.push(card);
     // Resolve nested cards before continuing the suspended sequence.
-    game.stack.push({ seat, action: card.kind === "last" ? "stop" : "survived" });
+    const effect = { player: game.players[source].id, card };
+    game.stack.push({ seat, effect, action: card.kind === "last" ? "stop" : "survived" });
     const count = card.kind === "last" ? 1 : 4;
-    for (let i = 0; i < count; i++) game.stack.push({ seat, action: "draw", forced: true });
+    for (let i = 0; i < count; i++) game.stack.push({ seat, action: "draw", forced: true, effect });
   } else {
     if (card.kind !== "chance") game.players[seat].stats.received++;
     game.players[seat].cards.push(card);
@@ -98,7 +99,8 @@ function finishRound(game: Game) {
   const results = game.players.map(player => {
     const { points, bonus } = score(player.cards, player.status === "out" || player.status === "left");
     player.total += points;
-    return { stats: player.stats, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
+    return { voluntary: !!player.voluntary, six: player.status === "stopped" && player.cards.filter(c => c.kind === "number").length === 6,
+      stats: player.stats, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
   });
   game.history.push(results);
   const remaining = results.filter(result => result.status !== "left");
@@ -112,6 +114,7 @@ function finishRound(game: Game) {
 
 function receive(game: Game, seat: number, card: Card, deadline: number, initial: boolean) {
   const player = game.players[seat];
+  player.drawn = true;
   const reveal = card.kind !== "number" && (card.kind !== "chance" || player.cards.some(item => item.kind === "chance"));
   move(game, reveal ? "reveal" : initial ? "deal" : "draw", seat, card);
   const chance = player.cards.find(item => item.kind === "chance");
@@ -191,9 +194,13 @@ export function play(game: Game, command: Command, now: number, random: () => nu
     const stats = game.players[seat].stats;
     if (targetCard.kind === "four" || targetCard.kind === "last") stats[targetCard.kind]++;
     if (targetCard.kind === "minus" || targetCard.kind === "half") stats.sent++;
-    assign(game, targetCard, game.players.findIndex(player => player.id === id));
+    assign(game, targetCard, game.players.findIndex(player => player.id === id), seat);
   } else {
     if (!["draw", "stop", "timeout"].includes(command.action)) return false;
+    if (command.action === "stop") {
+      if (game.players[seat].drawn === false) return false;
+      game.players[seat].voluntary = true;
+    }
     game.motion = { at: now, moves: [] };
     if (command.action === "draw" && game.players[seat].cards.filter(card => card.kind === "number").length === 6) {
       game.players[seat].stats.daring++;
@@ -242,11 +249,12 @@ export function nextRound(game: Game, now: number, random: () => number, arrival
     if (top) game.motion.moves.push({ kind: "discard", player: player.id, card: top });
     game.discard.push(...player.cards);
     player.cards = [];
+    player.drawn = player.voluntary = false;
     player.stats = counters();
     player.status = "active";
   }
   game.players = seats;
-  for (const id of arrivals) seats.push({ id, status: "active", cards: [], total: 0, stats: counters() });
+  for (const id of arrivals) seats.push({ id, status: "active", drawn: false, cards: [], total: 0, stats: counters() });
   game.phase = "playing";
   game.roundWinners = [];
   game.version++;

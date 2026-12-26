@@ -1,3 +1,4 @@
+import { project } from "../../shared/card7/view.ts";
 import { botChoice } from "../../shared/card7/bot.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ function setup(hands: Face[][], draws: Face[]) {
   game.decision = { seat: 0, deadline: 30000 };
   game.next = 1;
   game.players.forEach((player, index) => {
+    player.drawn = true;
     player.cards = hands[index].map(face => take(game.stock, face));
     player.status = "active";
   });
@@ -57,7 +59,7 @@ test("Card7 : composition et priorités de calcul", () => {
   assert.equal(score(example, true).points, 0);
 });
 
-test("Card7 : une sortie forcée annule la distribution initiale de la cible", () => {
+test("Card7 : première pioche manuelle et arrêt forcé", () => {
   const game = setup([[3], [4], [5]], []);
   act(game, "stop");
   act(game, "stop");
@@ -65,10 +67,13 @@ test("Card7 : une sortie forcée annule la distribution initiale de la cible", (
   game.stock.push(take(game.stock, 9), take(game.stock, 7), take(game.stock, "last"));
   assert.ok(nextRound(game, 0, random));
   assert.equal(game.first, 1);
+  assert.ok(game.players.every(p => !p.cards.length));
+  assert.equal(play(game, { version: game.version, playerId: "1", action: "stop" }, 1, random), false);
+  act(game, "draw");
   act(game, 2);
   assert.equal(game.players[2].status, "stopped");
   assert.equal(game.players[2].cards.length, 1);
-  assert.equal(game.decision?.seat, 1);
+  assert.equal(game.decision?.seat, 0);
   conserved(game);
 });
 
@@ -77,7 +82,9 @@ test("Card7 : ×4 suspendu par Dernière, malus puis protection consommée", () 
   act(game, "draw");
   act(game, 1);
   assert.equal(game.decision?.seat, 1);
+  assert.deepEqual(project(game).effects.map(e => e.player), ["0"]);
   act(game, 2);
+  assert.deepEqual(project(game).effects.map(e => e.player), ["0","1"]);
   assert.equal(game.decision?.seat, 2);
   act(game, 0);
   assert.equal(game.players[2].status, "stopped");
@@ -139,16 +146,17 @@ test("Card7 : le dernier joueur peut continuer et l’abandon préserve la manch
   conserved(game);
 });
 
-test("Card7 : distribution supplémentaire après ×4 et maintien du stock entre manches", () => {
+test("Card7 : aucune distribution supplémentaire après ×4 et maintien du stock entre manches", () => {
   const game = setup([[4], [3]], ["four", 1, 2, 3, 4, 5, 6]);
   act(game, "stop");
   act(game, "stop");
   const before = game.stock.length;
   assert.ok(nextRound(game, 0, random));
   assert.equal(game.decision?.seat, 1);
+  act(game, "draw");
   act(game, 0);
-  assert.equal(game.players[0].cards.length, 5);
-  assert.equal(game.stock.length, before - 6);
+  assert.equal(game.players[0].cards.length, 4);
+  assert.equal(game.stock.length, before - 5);
   conserved(game);
 });
 

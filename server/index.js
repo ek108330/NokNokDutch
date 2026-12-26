@@ -1837,13 +1837,19 @@ async function start() {
     }, (id) => tournaments?.canPlayTournament(tournamentOptions, id), tournamentOptions?.publicFrom, pilot);
     card7Store = await require("./card7Store").createCard7Store(gameDatabase(db, "card7"));
     app.get("/api/card7/ranking", async (_request, response) => response.json(await card7Store.ranking()));
+    app.post("/api/card7/offline", async (request, response) => {
+      if (!request.headers.origin || !acceptsOrigin(request.headers.origin)) return response.sendStatus(403);
+      const session = await readAccount(request.headers);
+      if (!session || request.body?.ownerId !== session.account.id) return response.sendStatus(401);
+      if (!await card7Store.importOffline(session.account.id, request.body)) return response.status(422).json({ error: "Résultat Card7 invalide." });
+      response.json({ ok: true });
+    });
     app.get("/api/card7/profile/:id", async (request, response) => {
       const id = request.params.id;
       if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return response.sendStatus(404);
       const { rows: [player] } = await db.query("SELECT display_name FROM accounts WHERE id=$1 AND NOT is_demo_bot", [id]);
       if (!player) return response.sendStatus(404);
-      const { stats, rating } = await card7Store.profile(id);
-      response.json({ name: player.display_name, stats, rating });
+      response.json({ name: player.display_name, ...await card7Store.profile(id) });
     });
     app.get("/api/card7/profile", async (request, response) => {
       response.set("Cache-Control", "no-store");

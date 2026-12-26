@@ -20,7 +20,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
     const { decision, options, saving } = hub.card7;
     if (saving) await new Promise(resolve => setImmediate(resolve));
     else if (!decision) action(players[0], "next");
-    else action(players[decision.seat], options.length ? { targetId: options[0] } : "stop");
+    else action(players[decision.seat], options.length ? { targetId: options[0] } : hub.card7.players[decision.seat].drawn ? "stop" : "draw");
   }
   assert.equal(hub.card7.phase, "finished");
   action(players[0], "replay");
@@ -38,5 +38,29 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
   const { decision, options, version } = hub.card7;
   action(players[decision.seat], options.length ? { targetId: options[0] } : "stop", 8);
   assert.equal(hub.card7.version, version);
+  tables.drop(hub);
+});
+
+test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second lancement", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  const players = ["A","B"].map((id,i) => ({ id, isHost: !i, connected: true }));
+  const hub = { id: "room", players, gameNumber: 1 };
+  const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
+  tables.begin(hub);
+  for (let i=0; i<10 && hub.card7.decision; i++) {
+    const { decision, version, options } = hub.card7;
+    const player = players[decision.seat];
+    const choice = options.length ? { targetId: options[0] } : hub.card7.players[decision.seat].drawn ? "stop" : "draw";
+    tables.action({ hub, player }, { version, hubId: hub.id, gameNumber: 1, choice });
+  }
+  const request = { version: hub.card7.version, hubId: hub.id, gameNumber: 1, choice: "next" };
+  t.mock.timers.tick(29999);
+  tables.action({ hub, player: players[1] }, request);
+  assert.equal(hub.card7.phase,"results");
+  t.mock.timers.tick(1);
+  tables.action({ hub, player: players[1] }, request);
+  tables.action({ hub, player: players[0] }, request);
+  assert.equal(hub.card7.version, request.version+1);
+  assert.equal(hub.card7.round,2);
   tables.drop(hub);
 });

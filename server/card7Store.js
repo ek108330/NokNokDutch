@@ -1,4 +1,3 @@
-const { calculateRatings } = require("./roundRating");
 const { ratingProtectionMs } = require("../shared/accountTiming.json");
 
 async function createCard7Store(db) {
@@ -20,7 +19,7 @@ async function createCard7Store(db) {
     return (await db.query("SELECT rn FROM standings WHERE account_id=$1", [id])).rows[0]?.rn ?? 50;
   }
 
-  async function record({ match, number, started, at, ranked, rows }) {
+  async function record({ match, number, ratings, at, ranked, rows }) {
     if (!rows.length) return [];
     return db.transaction(async tx => {
       const ids = rows.map(row => row.accountId).sort();
@@ -32,28 +31,28 @@ async function createCard7Store(db) {
       const previous = await tx.query(`SELECT account_id AS "accountId", before_rn AS before, after_rn AS after
         FROM rounds WHERE match_id=$1 AND number=$2`, [match, number]);
       if (previous.rows.length) return previous.rows;
-      const eligible = players.filter(p => ranked && (p.registered_at == null || Number(p.registered_at) + ratingProtectionMs <= started));
-      const encounters = new Map(eligible.map(p => [p.account_id, new Map()]));
-      if (eligible.length > 1) {
-        const { rows: pairs } = await tx.query(`SELECT a.account_id AS player, b.account_id AS opponent, count(*)::int AS common
-          FROM rounds a JOIN rounds b USING(match_id, number)
-          WHERE a.account_id=ANY($1::uuid[]) AND b.account_id=ANY($1::uuid[]) AND a.rated AND b.rated
-          AND a.played_at > $2 AND a.account_id <> b.account_id GROUP BY a.account_id,b.account_id`, [ids, at - 86400000]);
-        for (const pair of pairs) encounters.get(pair.player)?.set(pair.opponent, pair.common);
-      }
-      // The shared comparison rewards lower values. Negate Card7 points only at this boundary.
-      const changes = calculateRatings(eligible.map(p => {
-        const row = rows.find(r => r.accountId === p.account_id);
-        return { accountId: p.account_id, rating: p.rn, ratedRounds: p.rated, score: -row.points, forfeited: row.status === "left" };
-      }), encounters);
+      // Compute every comparison from the same immutable round snapshot.
+      const field = players.map(p => ({
+        id: p.account_id, rn: ratings?.get(p.account_id) ?? p.rn,
+        points: rows.find(row => row.accountId === p.account_id).points,
+      }));
+      const rated = ranked && field.length > 1;
       const saved = [];
       for (const { account_id: id, rn } of players) {
-        const change = changes.find(entry => entry.accountId === id);
-        const after = change?.after ?? rn;
+        const me = field.find(p => p.id === id);
+        let delta = 0;
+        if (rated) for (const opponent of field) {
+          if (me === opponent) continue;
+          const gap = me.points - opponent.points;
+          const expected = 1 / (1 + 10 ** ((opponent.rn - me.rn) / 400));
+          const weight = 1 + .5 * Math.min(Math.abs(gap) / 50, 1);
+          delta += 32 * weight * ((1 + Math.sign(gap)) / 2 - expected) / (field.length - 1);
+        }
+        const after = rn + delta;
         const row = rows.find(r => r.accountId === id);
         await tx.query("INSERT INTO rounds VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-          [match, number, id, at, ranked, !!change, rn, after, JSON.stringify(row)]);
-        if (change) await tx.query("UPDATE standings SET rn=$2,rated=rated+1 WHERE account_id=$1", [id, after]);
+          [match, number, id, at, ranked, rated, rn, after, JSON.stringify(row)]);
+        if (rated) await tx.query("UPDATE standings SET rn=$2,rated=rated+1 WHERE account_id=$1", [id, after]);
         saved.push({ accountId: id, before: rn, after });
       }
       return saved;
@@ -61,40 +60,73 @@ async function createCard7Store(db) {
   }
 
   async function profile(id) {
-    const { rows } = await db.query(`SELECT match_id AS match, number, played_at AS at, ranked,
-      before_rn AS before, after_rn AS after, result FROM rounds WHERE account_id=$1 ORDER BY played_at DESC, number DESC`, [id]);
-    const ranked = rows.filter(r => r.ranked);
-    const stats = { matches: new Set(ranked.map(r => r.match)).size, rounds: ranked.length, wins: 0, best: 0,
+    const { rows } = await db.query(`SELECT r.match_id AS match, r.result,
+      COALESCE((r.result->>'finished')::boolean, EXISTS (
+        SELECT 1 FROM rounds other WHERE other.match_id=r.match_id AND other.number=r.number
+        AND other.result->>'won'='true')) AS finished
+      FROM rounds r WHERE r.account_id=$1 ORDER BY r.played_at, r.match_id, r.number`, [id]);
+    const stats = { matches: 0, rounds: rows.length, wins: 0, six: 0, best: 0,
       roundWins: 0, points: 0, bonus: 0, out: 0, secured: 0, stops: 0, streak: 0, comeback: 0,
       chances: 0, sent: 0, received: 0, forced: 0, daring: 0, last: 0, four: 0, survived: 0 };
     let streak = 0;
-    for (const { result: r } of ranked) {
-      stats.wins += Number(r.won);
-      stats.roundWins += Number(r.roundWon);
-      stats.comeback += Number(r.comeback);
+    for (const { result: r, finished } of rows) {
+      if (finished) {
+        stats.matches++;
+        stats.wins += Number(!!r.won);
+        streak = r.won ? streak + 1 : 0;
+        stats.streak = Math.max(stats.streak, streak);
+      }
+      stats.six += Number(!!r.six);
+      stats.roundWins += Number(!!r.roundWon);
+      stats.comeback += Number(!!r.comeback);
       stats.best = Math.max(stats.best, r.points);
       stats.points += r.points;
       stats.bonus += Number(r.bonus);
       stats.out += Number(r.status === "out");
-      streak = ["out","left"].includes(r.status) ? 0 : streak + 1;
-      stats.streak = Math.max(streak, stats.streak);
-      if (r.status === "stopped") { stats.secured += r.points; stats.stops++; }
-      for (const key of Object.keys(r.stats)) stats[key] += r.stats[key];
+      if (r.status === "stopped") {
+        stats.secured += r.points;
+        if (r.voluntary !== false) stats.stops++;
+      }
+      for (const key of Object.keys(r.stats ?? {})) stats[key] += r.stats[key];
     }
-    return { stats, rating: await getRating(id), history: rows.slice(0,100) };
+    const registration = (await db.query("SELECT registered_at FROM accounts WHERE id=$1", [id])).rows[0];
+    return { stats, rating: await getRating(id), ratingAt: Number(registration?.registered_at ?? 0) + ratingProtectionMs };
   }
 
   async function ranking() {
-    return (await db.query(`SELECT a.id, a.display_name AS name, s.rn, s.rated
-      FROM standings s JOIN accounts a ON a.id=s.account_id
-      WHERE s.rated>0 ORDER BY s.rn DESC, s.rated DESC, a.id LIMIT 100`)).rows;
+    return (await db.query(`SELECT a.id, a.display_name AS name, COALESCE(s.rn,50) AS rn,
+      COALESCE(a.registered_at,0) + $1::bigint AS "ratingAt", count(r.number)::int AS rounds,
+      count(*) FILTER (WHERE r.result->>'roundWon'='true')::int AS wins,
+      sum(r.after_rn-r.before_rn) FILTER (WHERE r.rated AND r.played_at >= $2) AS week
+      FROM accounts a LEFT JOIN standings s ON a.id=s.account_id LEFT JOIN rounds r ON a.id=r.account_id
+      WHERE NOT a.is_demo_bot GROUP BY a.id, a.display_name, a.registered_at, s.rn
+      ORDER BY rn DESC, rounds DESC, a.id`, [ratingProtectionMs, Date.now() - 7 * 86400000])).rows.map(p => ({ ...p, ratingAt: Number(p.ratingAt) }));
   }
   async function getRoundTotals() {
     return (await db.query(`SELECT count(DISTINCT (match_id,number))::int AS "roundsTotal",
       (count(DISTINCT (match_id,number)) FILTER (WHERE played_at >= $1))::int AS "rounds24h" FROM rounds`,
     [Date.now() - 86400000])).rows[0];
   }
-  return { record, profile, ranking, getRating, getRoundTotals };
+  async function importOffline(accountId, { match, number, endedAt, row }) {
+    const valid = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+    if (typeof match !== "string" || !/^[a-f0-9-]{36}:\d{1,10}$/i.test(match) ||
+        !valid(number, 100000) || !number || !valid(endedAt, Date.now() + 86400000) ||
+        !valid(row?.points, 78) || !["active","stopped","out"].includes(row.status) ||
+        !row.stats || typeof row.stats !== "object") return false;
+    const stats = require("../shared/card7/engine.ts").counters();
+    for (const key of Object.keys(stats)) {
+      if (!valid(row.stats[key] ?? 0, 1000)) return false;
+      stats[key] = row.stats[key] ?? 0;
+    }
+    const result = { accountId, stats, points: row.points, status: row.status,
+      finished: row.finished === true, won: row.finished === true && row.won === true,
+      roundWon: row.roundWon === true, bonus: row.bonus === true, six: row.six === true,
+      voluntary: row.voluntary !== false };
+    await record({ match: "local:" + accountId + ":" + match, number, at: Math.min(Date.now(), endedAt),
+      ranked: false, rows: [result] });
+    return true;
+  }
+  return { importOffline, record, profile, ranking, getRating, getRoundTotals };
 }
 
 module.exports = { createCard7Store };

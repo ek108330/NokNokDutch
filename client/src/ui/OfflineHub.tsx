@@ -138,7 +138,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
     void (result ? closeOfflineTable(table, result) : saveOfflineTable(table))
       .then(() => {
         setStorageError(false);
-        if (result) window.dispatchEvent(new Event("ficodutch:offline-results"));
+        if (result || card7?.history.length) window.dispatchEvent(new Event("ficodutch:offline-results"));
       }, () => setStorageError(true));
   }, [card7, finished, game, hub, initial.localOnly, owner, pausedAt, resultFor]);
 
@@ -246,7 +246,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       onStartNextRound={(number) => update(hub.id, (state) => scheduleNextRound(state, number, performance.now(), !!hub.isUnranked))} />;
   }
 
-  if (card7) return <Card7Table hub={hub} view={project(card7)} playerId={owner.id} settings={<>{settings}{storageNotice}</>}
+  if (card7) return <Card7Table playSound={playSound} hub={hub} view={project(card7)} playerId={owner.id} settings={<>{settings}{storageNotice}</>}
     online={false} quit={() => onRequestLeave(() => close())} send={choice => {
       if (choice === "replay" && card7.phase === "finished") {
         const restart = { ...hub, gameNumber: hub.gameNumber + 1, clockVersion: hub.clockVersion + 1 };

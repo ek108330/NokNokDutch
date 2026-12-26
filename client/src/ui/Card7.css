@@ -52,12 +52,12 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
   box-shadow: inset 0 0 0 1px var(--rail);
   color: var(--ink);
 }
-.home-page[data-game="card7"] :is(.settings-trigger, .home-offline-switch, .lobby-ranking-mode, .variant-grid button:not([data-bot-difficulty]), .join-button) {
+.home-page[data-game="card7"] :is(.settings-trigger, .lobby-ranking-mode, .variant-grid button:not([data-bot-difficulty]), .join-button) {
   background: #0c2644;
   border-color: var(--rail);
   color: var(--gold);
 }
-.home-page[data-game="card7"] :is(.primary-button, .start-game-button, .home-stats button, .variant-grid button[aria-pressed="true"], .home-offline-switch[aria-checked="true"]),
+.home-page[data-game="card7"] :is(.primary-button, .start-game-button, .home-stats button, .variant-grid button[aria-pressed="true"]),
 .c7-actions button, .c7-results button {
   background: var(--metal);
   color: var(--ink);
@@ -323,3 +323,34 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 .c7-callout i { position: absolute; left: 50%; top: 50%; width: 7px; height: 12px; background: #ffe083; box-shadow: 0 0 6px #f4ba4e; opacity: 0; }
 .c7-callout i:nth-child(odd) { background: #fff7db; width: 5px; height: 5px; border-radius: 50%; }
 @media (prefers-reduced-motion: reduce) { .c7-flight { display: none; } }
+
+.c7-actions button:disabled, .c7-results button:disabled { opacity: .58; }
+.c7-results { max-height: 72%; }
+.c7-results footer { position: absolute; inset: auto 3% 3%; display: grid; grid-template-columns: 1fr 2fr; gap: 8px; align-items: center; }
+.c7-results footer button { margin: 0; }
+.c7-effect-card { position: absolute; left: 3%; top: 0; filter: drop-shadow(0 1px 5px #f4cb69); }
+.c7-effect { position: absolute; top: 49%; left: 50%; translate: -50% -50%; width: max-content;
+  max-width: 95%; padding: 5px 8px; border-radius: 9px; background: #051a32; color: #ffdf97;
+  border: 1px solid var(--rail); text-align: center; font: bold clamp(11px,3.3cqw,16px)/1.15 system-ui; pointer-events: none; }
+.c7-table:has(.c7-effect) .c7-piles { top: 41%; --size: min(10cqw,5.5cqh,60px); }
+@container (aspect-ratio > 1/1) {
+  .c7-table:has(.c7-effect) .c7-piles { top: 37%; }
+  .c7-effect { top: 49%; font-size: min(3.2cqh,16px); padding: 2px 6px; }
+}
+
+.c7-medals { display: grid; grid-template-columns: repeat(auto-fit,minmax(137px,1fr)); gap: 9px; }
+.c7-medals section { flex-direction: column; gap: 4px; text-align: center; padding: 10px 5px; }
+.c7-medals small { flex: 1; }
+.c7-medals span { color: #788493; margin: 0 3px; }
+.c7-medals span[data-won="true"] { color: #ac6804; }
+.c7-search { display: flex; gap: 8px; }
+.c7-search :is(input,select) { background: var(--ink); color: white; border: 1px solid var(--rail); border-radius: 12px; padding: 8px; min-height: 44px; }
+.c7-search input { min-width: 0; flex: 1; }
+.c7-progress .rating-podium { display: block; padding: 22px 5px 5px; }
+.c7-progress .directory-ranking { background: var(--tile-background); color: var(--tile-ink); }
+.c7-progress .directory-ranking button { padding: 0; gap: 1px; border: 0; background: transparent; color: inherit; font-size: inherit; }
+.c7-progress .directory-ranking :is(th,td) { border-color: #b48b4866; height: 40px; }
+.c7-progress .directory-ranking a { color: inherit; }
+.c7-table:has(.c7-effect) .c7-forced { top: auto; bottom: 100%; }
+.c7-table .c7-effect-card { --size: min(7cqw,4.4cqh,48px); }
+.c7-table .c7-effect-card:has(~ .c7-effect-card) { left: 18%; }

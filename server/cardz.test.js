@@ -27,7 +27,14 @@ test("seul l’hôte peut changer de jeu au lobby ou entre les manches", () => {
   hub.tournamentId = "edition";
   assert.ok(!allowed());
   delete hub.tournamentId;
-  changeHubGame(hub, request.gameId, { endThreshold: 40 });
+  hub.players.push(...Array(6).fill({}));
+  assert.ok(!allowed());
+  hub.players.splice(1);
+  hub.isUnranked = true;
+  hub.botDifficulty = "expert";
+  changeHubGame(hub, request.gameId, { endThreshold: 40, botDifficulty: "easy" });
+  assert.equal(hub.botDifficulty, "expert");
+  assert.equal(hub.isUnranked, true);
   assert.equal(hub.players[0], player);
   assert.ok(player.isHost);
   assert.equal(hub.gameNumber, 2);

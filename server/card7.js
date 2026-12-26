@@ -23,11 +23,11 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
         const mine = round.find(r => r.id === row.id);
         return mine && round.every(r => r === mine || r.total > mine.total);
       });
-      return [{ ...row, accountId, won, comeback, roundWon: game.roundWinners.includes(row.id) }];
+      return [{ ...row, accountId, finished: game.phase === "finished", won, comeback, roundWon: game.roundWinners.includes(row.id) }];
     });
     if (!rows.length) { entry.saved = number; return; }
     const payload = { match: hub.id + ":" + entry.number, number, started: entry.started, at: now,
-      ranked: !hub.isUnranked, rows };
+      ranked: !hub.isUnranked, ratings: entry.ratings, rows };
     entry.pending = true;
     const retry = async () => {
       try {
@@ -70,7 +70,9 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
       delete entry.pausedAt;
     }
     persist(hub, entry, now);
-    hub.card7 = { ...project(game), saving: !!entry.pending };
+    if (game.phase === "results") entry.nextAt ??= now + 30000;
+    else delete entry.nextAt;
+    hub.card7 = { ...project(game, entry.nextAt), saving: !!entry.pending };
     if (game.phase !== "playing" && hub.players.some(p => p.waitingForBot)) void replaceBots(hub);
     hub.gameFinished = game.phase === "finished" || game.phase === "abandoned";
     if (game.phase === "playing") delete hub.resultsRound;
@@ -89,10 +91,12 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     }, bot ? 1100 : Math.max(1, game.decision.deadline - now)).unref();
   }
 
+  const ratings = hub => new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.accountId, p.rating]));
+
   function begin(hub) {
     const game = createCard7(hub, Date.now());
     const accounts = new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.id, p.accountId]));
-    games.set(hub, { game, number: hub.gameNumber, accounts, started: Date.now() });
+    games.set(hub, { game, number: hub.gameNumber, accounts, ratings: ratings(hub), started: Date.now() });
     hub.authoritative = true;
     hub.gameStarted = true;
     hub.gameUiVersion = 2;
@@ -105,7 +109,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     const entry = games.get(hub);
     if (!entry || hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
-        (request.choice === "next" && !player.isHost)) return;
+        (request.choice === "next" && !player.isHost && !(Date.now() >= entry.nextAt))) return;
     if (request.choice === "replay") {
       if (!player.isHost || entry.pending || entry.game.phase !== "finished" || hub.players.length < 2 ||
           hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
@@ -124,6 +128,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
       const now = Date.now();
       if (!nextRound(entry.game, now, Math.random, arrivals.map(p => p.id))) return;
       entry.started = now;
+      entry.ratings = ratings(hub);
       for (const p of arrivals) if (p.accountId && !p.isBot) entry.accounts.set(p.id, p.accountId);
       broadcast();
       return;
