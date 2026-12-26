@@ -248,6 +248,12 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
 
   if (card7) return <Card7Table hub={hub} view={project(card7)} playerId={owner.id} settings={<>{settings}{storageNotice}</>}
     online={false} quit={() => onRequestLeave(() => close())} send={choice => {
+      if (choice === "replay" && card7.phase === "finished") {
+        const restart = { ...hub, gameNumber: hub.gameNumber + 1, clockVersion: hub.clockVersion + 1 };
+        setHub(restart);
+        setCard7(createCard7(restart, Date.now()));
+        return;
+      }
       const next = structuredClone(card7);
       if (choose(next, owner.id, choice, Date.now())) setCard7(next);
     }} />;

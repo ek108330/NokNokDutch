@@ -14,7 +14,7 @@ export function createCard7(hub: Hub, now: number) {
 
 export function project(game: Game) {
   return {
-    saving: false, forced: game.stack.filter(t => t.forced).length, version: game.version, phase: game.phase, decision: game.decision, players: game.players,
+    motion: game.motion, saving: false, forced: game.stack.filter(t => t.forced).length, version: game.version, phase: game.phase, decision: game.decision, players: game.players,
     count: game.stock.length, discard: game.discard.at(-1), options: targets(game),
     winners: game.winners, roundWinners: game.roundWinners,
     round: game.history.length + Number(game.phase === "playing"),
@@ -22,9 +22,10 @@ export function project(game: Game) {
   };
 }
 export type Card7View = ReturnType<typeof project>;
-export type Choice = "draw" | "stop" | "next" | { targetId: string };
+export type Choice = "draw" | "stop" | "next" | "replay" | { targetId: string };
 
 export function choose(game: Game, playerId: string, choice: Choice, now: number) {
+  if (choice === "replay") return false;
   if (choice === "next") return nextRound(game, now, Math.random);
   const input = { playerId, version: game.version };
   if (choice === "draw" || choice === "stop") return play(game, { ...input, action: choice }, now, Math.random);

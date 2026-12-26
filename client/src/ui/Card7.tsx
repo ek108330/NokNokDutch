@@ -1,3 +1,4 @@
+import { Card7Motion } from "./Card7Motion";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, FlagTriangleRight, Heart, Shield } from "lucide-react";
 import type { Hub } from "../../../shared/hubTypes";
@@ -10,7 +11,7 @@ function Face({ card }: { card?: Card }) {
   if (!card) return <span className="c7-card" data-kind="back"><b>7</b></span>;
   const label = card.kind === "number" ? String(card.value) : card.kind === "minus" ? "−" + card.value :
     { half: "÷2", chance: "Seconde chance", last: "Dernière", four: "×4" }[card.kind];
-  return <span className="c7-card" role="img" aria-label={label} data-kind={card.kind}>
+  return <span className="c7-card" role="img" data-card={card.id} aria-label={label} data-kind={card.kind}>
     {card.kind === "chance" ? <><Shield /><Heart className="c7-heart" fill="currentColor" /></> :
       card.kind === "last" ? <FlagTriangleRight /> : label}
   </span>;
@@ -33,6 +34,17 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
   send: (choice: Choice) => void; online?: boolean; quit: () => void;
 }) {
   const { players, decision, options, phase } = view;
+  const sequence = hub.gameNumber + "-" + view.version;
+  const [presented, setPresented] = useState("");
+  const ending = phase !== "playing" && view.motion?.moves.length && presented !== sequence;
+  const celebration = view.motion?.moves.some(move => move.kind === "seven");
+  const at = view.motion?.at;
+  useEffect(() => {
+    if (!ending || !at) return;
+    const age = (online ? serverNow() : Date.now()) - at;
+    const timer = setTimeout(() => setPresented(sequence), age > 4000 ? 0 : celebration ? 2050 : 1400);
+    return () => clearTimeout(timer);
+  }, [at, celebration, ending, online, sequence]);
   const actor = decision && players[decision.seat];
   const mine = !!actor && actor.id === playerId && !hub.hostPause;
   const indexOfSelf = players.findIndex(player => player.id === playerId);
@@ -46,13 +58,13 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
   return <main className="c7-screen">
     <section className="c7-table" aria-label="Table Card7">
       <div className="c7-gear">{settings}</div>
-      {phase === "playing" ? <>
+      {phase === "playing" || ending ? <>
         {players.map((player, index) => {
           const info = member(player.id);
           const position = positions[players.length][(index - self + players.length) % players.length];
           const target = mine && options.includes(player.id);
           const eliminated = player.status === "out" || player.status === "left";
-          return <button key={player.id} type="button" className="c7-seat" data-seat={position}
+          return <button key={player.id} type="button" className="c7-seat" data-player={player.id} data-seat={position}
             data-state={player.status} data-active={actor === player || undefined}
             aria-label={target ? "Cibler " + name(player.id) : undefined}
             disabled={!target} onClick={() => send({ targetId: player.id })}>
@@ -73,6 +85,8 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
           <div>{pending ? "À attribuer" : "Défausse"}{pending || view.discard ?
             <Face card={pending ?? view.discard} /> : <span className="c7-card c7-empty" />}</div>
         </div>
+        {view.motion && <Card7Motion sequence={sequence} {...view.motion} online={online} name={name}
+          face={card => <Face card={card} />} />}
         <div className="c7-actions">
           {mine && !pending ? <button onClick={() => send("draw")}>Encore</button> : <span role="status">{status}</span>}
           {decision && !hub.hostPause && <Timer deadline={decision.deadline} online={online} />}
@@ -89,6 +103,9 @@ export function Card7Table({ hub, view, playerId, settings, send, online = true,
           </table>
         </>}
         {view.saving ? <p role="status">Enregistrement…</p> : phase === "results" && (host ? <button onClick={() => send("next")}>Manche suivante</button> : <p>En attente de l’hôte</p>)}
+        {phase === "finished" && !view.saving && (hub.players.length < 2 ? <p>Il faut deux joueurs pour rejouer.</p> :
+          host ? <button disabled={hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))}
+            onClick={() => send("replay")}>Rejouer</button> : <p>L’hôte peut relancer la partie.</p>)}
         <button className="c7-stop" onClick={quit}>Quitter la table</button>
       </div>}
     </section>

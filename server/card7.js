@@ -106,6 +106,18 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     if (!entry || hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
         (request.choice === "next" && !player.isHost)) return;
+    if (request.choice === "replay") {
+      if (!player.isHost || entry.pending || entry.game.phase !== "finished" || hub.players.length < 2 ||
+          hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
+      drop(hub);
+      hub.gameNumber++;
+      hub.clockVersion++;
+      hub.gameFinished = false;
+      delete hub.roundRating;
+      delete hub.resultsRound;
+      begin(hub);
+      return;
+    }
     if (request.choice === "next") {
       if (entry.pending || hub.players.some(p => p.waitingForBot)) return;
       const arrivals = hub.players.filter(p => !entry.game.players.some(seat => seat.id === p.id && seat.status !== "left"));

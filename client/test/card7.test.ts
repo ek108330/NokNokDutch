@@ -198,3 +198,17 @@ test("Card7 : après un départ, zéro pour la manche et arrivée au tour suivan
   assert.equal(game.players[2].total, 0);
   conserved(game);
 });
+
+test("Card7 diffuse les effets imbriqués dans l’ordre sans confondre protection et élimination", () => {
+  const game = setup([[1],[8,"chance"]], ["four",8,5,5,6]);
+  act(game,"draw");
+  assert.deepEqual(game.motion?.moves.map(m => m.kind), ["reveal"]);
+  act(game,1);
+  assert.deepEqual(game.motion?.moves.map(m => m.kind),
+    ["assign","discard","draw","save","discard","discard","discard","draw","draw","out","discard"]);
+  assert.ok(game.motion?.moves.every(m => m.player === "1"));
+  const win = setup([[1,2,3,4,5,6],[9]], [7]);
+  act(win,"draw");
+  assert.deepEqual(win.motion?.moves.map(m => m.kind), ["draw","seven"]);
+  assert.equal(win.history[0][0].bonus, true);
+});

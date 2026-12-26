@@ -1,0 +1,42 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { card7Tables } = require("./card7");
+
+test("Card7 : seul l’hôte relance après enregistrement et les commandes de la première partie expirent", async () => {
+  const players = ["A","B"].map((id,i) => ({ id, accountId: id, isHost: !i, connected: true }));
+  const hub = { id: "room", players, gameNumber: 8, clockVersion: 1, seconds: 45, endThreshold: 100,
+    isPrivate: true, botDifficulty: "expert" };
+  const saved = [];
+  const tables = card7Tables(() => hub, () => tables.refresh(hub), async payload => {
+    saved.push(payload);
+    return [];
+  });
+  const action = (player, choice, gameNumber = hub.gameNumber) => tables.action({ player, hub },
+    { hubId: hub.id, version: hub.card7.version, gameNumber, choice });
+  tables.begin(hub);
+  action(players[0], "replay");
+  assert.equal(hub.gameNumber, 8);
+  for (let i=0; i<500 && !hub.gameFinished; i++) {
+    const { decision, options, saving } = hub.card7;
+    if (saving) await new Promise(resolve => setImmediate(resolve));
+    else if (!decision) action(players[0], "next");
+    else action(players[decision.seat], options.length ? { targetId: options[0] } : "stop");
+  }
+  assert.equal(hub.card7.phase, "finished");
+  action(players[0], "replay");
+  assert.equal(hub.gameNumber, 8);
+  await new Promise(resolve => setImmediate(resolve));
+  action(players[1], "replay");
+  assert.equal(hub.gameNumber, 8);
+  action(players[0], "replay");
+  assert.equal(hub.gameNumber, 9);
+  assert.equal(hub.card7.round, 1);
+  assert.deepEqual(hub.card7.players.map(p => [p.id,p.total]), [["A",0],["B",0]]);
+  assert.ok(saved.length && saved.every(row => row.match === "room:8"));
+  assert.deepEqual([hub.seconds,hub.endThreshold,hub.isPrivate,hub.botDifficulty], [45,100,true,"expert"]);
+  assert.ok(!hub.roundRating && !hub.resultsRound && !hub.gameFinished);
+  const { decision, options, version } = hub.card7;
+  action(players[decision.seat], options.length ? { targetId: options[0] } : "stop", 8);
+  assert.equal(hub.card7.version, version);
+  tables.drop(hub);
+});

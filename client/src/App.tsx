@@ -1501,7 +1501,7 @@ function App() {
     <PersonalThemeContext.Provider value={theme}>
       <AvatarOwnerContext.Provider value={accountForEditor?.id}>
       <TournamentMedalContext.Provider value={card7 ? {} : tournamentData?.medals ?? {}}>
-      <div className="screen-content" hidden={showTutorial}>{renderScreen()}</div>
+      <div className="screen-content" data-cardz-game={card7 ? "card7" : "dutch"} hidden={showTutorial}>{renderScreen()}</div>
       {!card7 && rewards.toast && <RewardUnlocked badge={rewards.toast} />}
       {showTutorial && deferScreen(<TutorialScreen key={path} section={routeId(path, `${tutorialPath}/`)} navigate={navigate}
         playSound={playSound} completed={tutorialProgress} onChapterComplete={recordTutorialChapter} />)}

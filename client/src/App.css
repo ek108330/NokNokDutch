@@ -1271,18 +1271,18 @@ button.lobby-player-name {
 .variant-grid .result-options-toggle,
 .round-results .result-variant-tiles .result-options-toggle {
   min-height: 27px;
-  border-color: #789cc3;
-  background: #254365;
-  color: #eef6ff;
+  border-color: #729884;
+  background: #193d2d;
+  color: #fff9e8;
   font-size: 0.7rem;
 }
 
 .hub-option-tiles button[aria-pressed="true"],
 .variant-grid .result-options-toggle[aria-expanded="true"],
 .round-results .result-variant-tiles .result-options-toggle[aria-expanded="true"] {
-  border-color: #77bddf;
-  background: #a4dff4;
-  color: #102b45;
+  border-color: #ba9234;
+  background: #ffdd85;
+  color: #24190c;
 }
 
 .hub-option-tiles button[data-bot-difficulty], .bot-difficulty-badge {
@@ -2103,12 +2103,6 @@ button.lobby-player-name {
   border-color: var(--tile-border, #9ab8a7);
   border-radius: 8px;
   font: 700 0.78rem/1.2 var(--sans);
-}
-
-.home-theme-dialog .home-theme-options button[aria-pressed="true"] {
-  border-color: #f3de9a;
-  background: #f3de9a;
-  color: #243428;
 }
 
 @media (max-width: 600px) {
