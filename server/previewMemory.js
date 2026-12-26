@@ -19,6 +19,7 @@ module.exports = function previewMemory() {
           else if (item.isFile()) memory.writeFile(dest, fs.readFileSync(source), { canOwn: true });
         }
       }
+      console.info("Card7 · chargement du modèle vide", process.resourceUsage().maxRSS);
       copy(path.join(modules, template), "/pglite/data");
     }
   }

@@ -32,12 +32,20 @@ async function openDatabase({ url = process.env.DATABASE_URL, local = process.en
       }),
     };
   } else if (local) {
+    const preview = process.env.CARD7_PREVIEW === "1" && local === "memory://";
+    if (preview) {
+      console.info("Card7 · démarrage temporaire", process.version, process.resourceUsage().maxRSS);
+      require("node:v8").setFlagsFromString("--wasm-num-compilation-tasks=1 --no-wasm-tier-up");
+    }
     const { PGlite } = require("@electric-sql/pglite");
-    const preview = process.env.RENDER && local === "memory://";
     const embedded = new PGlite(local, preview ? {
       fs: require("./previewMemory")(),
       postgresqlconf: ["shared_buffers=8MB", "max_connections=10", "work_mem=1MB"],
     } : {});
+    if (preview) {
+      await embedded.waitReady;
+      console.info("Card7 · base temporaire prête", process.resourceUsage().maxRSS);
+    }
     metrics?.database("pglite");
     db = {
       query: query(embedded),

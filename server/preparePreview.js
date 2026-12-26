@@ -1,7 +1,7 @@
 // Build an empty cluster once so the free preview does not run initdb at startup.
 // Never copy the contents of an existing database into the build.
 async function prepare() {
-  if (!process.env.RENDER || process.env.DATABASE_URL || process.env.FICODUTCH_LOCAL_DB !== "memory://") return;
+  if (process.env.CARD7_PREVIEW !== "1" || process.env.DATABASE_URL || process.env.FICODUTCH_LOCAL_DB !== "memory://") return;
   const { PGlite } = require("@electric-sql/pglite");
   const path = require("node:path");
   const { mkdtemp, writeFile } = require("node:fs/promises");
