@@ -22,7 +22,7 @@ const medals: [string, string, string, number[]][] = [
   ["Invincible","Victoires consécutives","streak",[2,3,5,10]],
   ["Card7","Sept numéros distincts","bonus",[1,5,25,100]],
   ["Carton plein","Points cumulés","points",[1000,5000,25000,100000]],
-  ["Recordman","Points en une manche","best",[50,75,100,125]],
+  ["Recordman","Points en une manche","best",[30,50,65,78]],
   ["Audacieux","Arrêts à six numéros","six",[1,10,50,100]],
   ["Prudent","Manches sécurisées avec Stop","stops",[10,50,100,500]],
   ["Rescapé","Doublons évités","chances",[1,10,25,100]],
