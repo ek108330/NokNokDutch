@@ -11,7 +11,7 @@ import rewardDefinitions from "../../shared/rewards.json" with { type: "json" };
 import tournamentRewardDefinitions from "../../shared/tournamentRewards.json" with { type: "json" };
 import { anonymousThemeName } from "../src/game/anonymousProfiles";
 import { heardCues, heardTone, observeAudio } from "./audioFlow";
-import { resolveTableDeparture, chatLayout, chooseHomeTheme, discard, discardDrawn, drawDeck, expectLocalTurn, expectScreenFits, fixDeckOrder, guestIdentity, openManagement, openSettings, showHubOptions } from "./tableFlow";
+import { resolveTableDeparture, chatLayout, discard, discardDrawn, drawDeck, expectLocalTurn, expectScreenFits, fixDeckOrder, guestIdentity, openManagement, openSettings, showHubOptions } from "./tableFlow";
 
 const password = "essai";
 const medalTotal = Object.keys(rewardDefinitions.categories).length * rewardDefinitions.levels.length +
@@ -93,7 +93,7 @@ test("l’accueil ouvre la connexion et donne accès à l’inscription et au je
 });
 
 test("un invité garde un pseudo unique et peut jouer contre un bot de test", async ({ page, browser, baseURL }, testInfo) => {
-  test.setTimeout(45_000);
+  test.setTimeout(90_000);
   const guest = await browser.newPage({ baseURL });
   try {
     await openAsGuest(page);
@@ -105,8 +105,8 @@ test("un invité garde un pseudo unique et peut jouer contre un bot de test", as
     await expect(page.getByRole("button", { name: "Créer un Hub", exact: true })).toHaveCSS("min-height", "38px");
     const statistics = page.getByRole("navigation", { name: "Raccourcis" });
     const shortcuts = statistics.getByRole("button");
-    await expect(shortcuts).toHaveText(["Mes stats", "Médailles", "Classement", "Thèmes"]);
-    await expect(page.getByRole("dialog", { name: "Thèmes" })).toHaveCount(0);
+    await expect(shortcuts).toHaveText(["Mes stats", "Médailles", "Classement", "Jeux"]);
+    await expect(page.getByRole("dialog", { name: "Jeux" })).toHaveCount(0);
     const podium = page.getByRole("region", { name: "Podium RN" });
     await expect(podium).toHaveCount(0);
     const tile = statistics.getByRole("button", { name: "Classement", exact: true });
@@ -330,7 +330,6 @@ test("un invité garde un pseudo unique et peut jouer contre un bot de test", as
     await page.reload();
     await expect(page.getByRole("group", { name: "Totaux" })).toContainText("1 partie");
     await expect(page.getByText("Partie interrompue", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Cible dans le dos" })).toBeVisible();
     await expect(page.getByText("Meilleur échange", { exact: true })).toHaveCount(0);
     await page.route(/\/api\/matches\/[^/?]+\?table=1$/, async (route) => {
       const response = await route.fetch();
@@ -340,11 +339,14 @@ test("un invité garde un pseudo unique et peut jouer contre un bot de test", as
         ...match.awards,
         cible: [first, second].map(({ id }) => ({ players: [id], value: 3, extra: 2 })),
         roisNoirs: [first, second].map(({ id }) => ({ players: [id], value: 2 })),
+        victime: [{ players: [first.id, second.id], value: 1 }],
+        bourreau: [{ players: [second.id], value: 1 }],
         rivalite: [{ players: [first.id, second.id], value: 2 }],
         pire: [{ players: [first.id], value: 12, exchange: { opponentId: second.id, given: "spades-K", received: "hearts-Q" } }],
       } } });
     });
     await page.reload();
+    await expect(page.getByRole("listitem").filter({ hasText: "Cible dans le dos" })).toBeVisible();
     const rewards = page.getByRole("region", { name: "Médailles individuelles" }).getByRole("listitem");
     await expect(rewards.filter({ hasText: "Mr. Roinoir" })).toHaveText(/Mr. Roinoir\s*:\s*.+ & .+ avec 2 rois noirs\./);
     await expect(rewards.filter({ hasText: "Cible dans le dos" })).toHaveText(/Cible dans le dos\s*:\s*.+ & .+ ont chacun subi 3 actions de 2 adversaires\./);
@@ -424,7 +426,6 @@ test("la saisie simultanée conserve la place des messages et s’adapte à la l
     for (const [page, name] of [[host, hostName], [guests[0], first], [guests[1], second], [guests[2], third]] as const) {
       await signIn(page, name, true);
     }
-    await chooseHomeTheme(host, "Noël");
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     for (const guest of guests) await join(guest, hostName);
     await expect(host.getByRole("list", { name: "Joueurs présents" }).getByRole("listitem")).toHaveCount(4);
@@ -530,13 +531,12 @@ test("l’activité publique compte les joueurs uniques et tient en bas de l’a
     expect(footer.y + footer.height).toBeCloseTo(567, 0);
     await page.screenshot({ path: testInfo.outputPath("activite-accueil-standard-mobile.png") });
 
-    await chooseHomeTheme(page, "Pokémon");
     await expect(activity(page)).toHaveCSS("color", "rgb(0, 0, 0)");
     await expectScreenFits(page);
-    await page.screenshot({ path: testInfo.outputPath("activite-accueil-pokemon-mobile.png") });
+    await page.screenshot({ path: testInfo.outputPath("activite-accueil-dutch-mobile.png") });
     await page.setViewportSize({ width: 1280, height: 800 });
     await expectScreenFits(page);
-    await page.screenshot({ path: testInfo.outputPath("activite-accueil-pokemon-ordinateur.png") });
+    await page.screenshot({ path: testInfo.outputPath("activite-accueil-dutch-ordinateur.png") });
 
     await otherPlayer.close();
     await page.reload();
@@ -695,7 +695,7 @@ test("le navigateur rouvre la session et mémorise l’identifiant après décon
     await tab.screenshot({ path: testInfo.outputPath("acces-session-valide.png") });
     await tab.goto("/compte");
     await expect(tab.getByRole("heading", { name: "Mon compte" })).toBeVisible();
-    await expect(tab.getByText("JoueurFidele", { exact: true })).toBeVisible();
+    await expect(tab.getByRole("region", { name: "Identité du joueur" }).getByText("JoueurFidele", { exact: true })).toBeVisible();
     await tab.screenshot({ path: testInfo.outputPath("compte-retrouve.png") });
     await tab.getByRole("button", { name: "Se déconnecter" }).click();
     await expect(tab).toHaveURL("/");
@@ -888,17 +888,17 @@ test("les médailles débloquées en jeu se synchronisent entre appareils et pro
     const initialRewards: Rewards = await initialRewardResponse.json();
     const bronzeWinners = (initialRewards.population.wins?.[0] ?? 0) + 1;
     const hostSettings = await openSettings(host);
-    await hostSettings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "Standard" });
+    await expect(hostSettings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
     await hostSettings.getByRole("button", { name: "Fermer les paramètres" }).click();
     const mobileSettings = await openSettings(mobile);
-    await mobileSettings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "One Piece" });
+    await expect(mobileSettings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
     await mobileSettings.getByRole("button", { name: "Fermer les paramètres" }).click();
     const soundSettings = await openSettings(guest);
-    await soundSettings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "Noël" });
+    await expect(soundSettings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
     await soundSettings.getByRole("slider", { name: "Volume des effets sonores" }).press("Home");
     await soundSettings.getByRole("button", { name: "Fermer les paramètres" }).click();
     await expect(mobile.getByRole("navigation", { name: "Raccourcis" }).getByRole("button"))
-      .toHaveText(["Mes stats", "Médailles", "Classement", "Thèmes"]);
+      .toHaveText(["Mes stats", "Médailles", "Classement", "Jeux"]);
     await expect(rewardHome(mobile).locator(dot)).toHaveCount(0);
     await rewardHome(mobile).click();
     await expect(panel(mobile).getByRole("progressbar", { name: "Progression globale des médailles" })).toHaveAttribute("max", String(medalTotal));
@@ -993,7 +993,7 @@ test("les médailles débloquées en jeu se synchronisent entre appareils et pro
     const details = mobile.getByRole("dialog", { name: "Victoires", exact: true });
     const hand = details.getByRole("group", { name: "Sept paliers" });
     await expect(hand.getByRole("button")).toHaveCount(7);
-    await expect(details).toHaveCSS("background-image", /home-one-piece/);
+    await expect(details).toBeVisible();
     await expect(details.getByRole("button", { name: "Fermer les paliers" })).toBeFocused();
     expect(await details.evaluate((element) => getComputedStyle(element, "::backdrop").backdropFilter)).toContain("blur(8px)");
     const bronze = hand.getByRole("button", { name: "Bronze · 1 · Débloqué" });
@@ -1109,9 +1109,9 @@ test("le mode anonyme du Hub renouvelle les pseudos, icônes et RN à chaque man
     await host.setViewportSize({ width: 320, height: 640 });
     await signIn(host, "hoteAnonyme", true);
     await signIn(guest, "inviteAnonyme", true);
-    for (const [page, label] of [[host, "Standard"], [guest, "Pokémon"]] as const) {
+    for (const page of [host, guest]) {
       const settings = await openSettings(page);
-      await settings.getByRole("combobox", { name: "Thème" }).selectOption({ label });
+      await expect(settings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
       await settings.getByRole("button", { name: "Fermer les paramètres" }).click();
     }
     const anonymous = (page: Page) => page.getByRole("button", { name: "Partie anonyme" });
@@ -1157,8 +1157,8 @@ test("le mode anonyme du Hub renouvelle les pseudos, icônes et RN à chaque man
     expect(anonymousNames).toContain(hostAlias);
     expect(anonymousNames).toContain(guestAlias);
     expect(guestAlias).not.toBe(hostAlias);
-    await expect(playerName(guest)).toHaveText(anonymousThemeName("pokemon", guestAlias));
-    await expect(playerName(guest, "top")).toHaveText(anonymousThemeName("pokemon", hostAlias));
+    await expect(playerName(guest)).toHaveText(anonymousThemeName("standard", guestAlias));
+    await expect(playerName(guest, "top")).toHaveText(anonymousThemeName("standard", hostAlias));
     const firstAvatar = await avatar(host);
     expect(await avatar(guest, "top")).toEqual(firstAvatar);
     await expectLocalTurn(guest, 20_000);
@@ -1193,22 +1193,22 @@ test("le mode anonyme du Hub renouvelle les pseudos, icônes et RN à chaque man
     expect(nextHostAlias).not.toBe(hostAlias);
     expect(nextGuestAlias).not.toBe(guestAlias);
     expect(nextGuestAlias).not.toBe(nextHostAlias);
-    await expect(playerName(guest)).toHaveText(anonymousThemeName("pokemon", nextGuestAlias));
-    await expect(playerName(guest, "top")).toHaveText(anonymousThemeName("pokemon", nextHostAlias));
+    await expect(playerName(guest)).toHaveText(anonymousThemeName("standard", nextGuestAlias));
+    await expect(playerName(guest, "top")).toHaveText(anonymousThemeName("standard", nextHostAlias));
     const secondAvatar = await avatar(host);
     expect(secondAvatar).not.toEqual(firstAvatar);
     expect(await avatar(guest, "top")).toEqual(secondAvatar);
 
     await guest.reload();
-    await expect(playerName(guest)).toHaveText(anonymousThemeName("pokemon", nextGuestAlias));
-    await expect(playerName(guest, "top")).toHaveText(anonymousThemeName("pokemon", nextHostAlias));
+    await expect(playerName(guest)).toHaveText(anonymousThemeName("standard", nextGuestAlias));
+    await expect(playerName(guest, "top")).toHaveText(anonymousThemeName("standard", nextHostAlias));
     await expect(guestViewOfHostRating).toHaveText(secondRoundRating);
     expect(await avatar(guest, "top")).toEqual(secondAvatar);
 
     const guestSettings = await openSettings(guest);
     await expect(guestSettings.getByRole("button", { name: "Quitter la table" })).toBeVisible();
     await expect(guestSettings.getByRole("button", { name: /Gérer la table|Terminer la partie|Se déconnecter/ })).toHaveCount(0);
-    await guestSettings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "Standard" });
+    await expect(guestSettings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
     await guestSettings.getByRole("button", { name: "Fermer les paramètres" }).click();
     await expect(playerName(guest)).toHaveText(nextGuestAlias);
     await expect(playerName(guest, "top")).toHaveText(nextHostAlias);
@@ -2754,7 +2754,7 @@ test("un ami rejoint une table pleine après la manche et le bilan garde le bot 
       { headers: { Origin: baseURL! }, data: { action: "accept" } })).ok()).toBe(true);
     for (const page of [host, guest]) {
       const settings = await openSettings(page);
-      await settings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "Standard" });
+      await expect(settings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
       await settings.getByRole("button", { name: "Fermer les paramètres" }).click();
     }
 

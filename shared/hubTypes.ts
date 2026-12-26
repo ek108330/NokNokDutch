@@ -28,6 +28,7 @@ export type HubPlayer = {
 export type HubJoinRequest = Pick<HubPlayer, "id" | "pseudo" | "accountId" | "avatarStyle" | "initials">;
 
 export type Hub = {
+  gameId?: string;
   id: string;
   tracked?: true;
   authoritative?: true;
@@ -71,9 +72,9 @@ export type Hub = {
 };
 
 
-export type CreateHubRequest = { guestToken?: string; theme?: string };
+export type CreateHubRequest = { guestToken?: string; gameId?: string };
 
-type HubListingBase = Pick<Hub, "id" | "name" | "creatorAvatar" | "status" | "isFriendsOnly" | "isUnranked">;
+type HubListingBase = Pick<Hub, "gameId" | "id" | "name" | "creatorAvatar" | "status" | "isFriendsOnly" | "isUnranked">;
 type PrivateHubListing = HubListingBase & Pick<Hub, "gameStarted" | "gameFinished"> & { isPrivate: true };
 export type HubListing = PrivateHubListing | (HubListingBase & Pick<Hub, "maxPlayers"> & {
   isPrivate?: undefined; playerCount: number; hostAccountId?: string; hasBot: boolean;

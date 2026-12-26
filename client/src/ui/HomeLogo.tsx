@@ -1,7 +1,6 @@
-import { GAME_CONFIG } from "../config/gameConfig";
-import logoSource from "../assets/noknokdutch-logo-transparent.png";
+import { games } from "../config/games";
 
-export default function HomeLogo() {
+export default function HomeLogo({ game = games[0] }: { game?: typeof games[number] }) {
   return (
     <div className="brand-lockup">
       <svg className="brand-logo-filters" width="0" height="0" aria-hidden="true">
@@ -22,8 +21,8 @@ export default function HomeLogo() {
           </filter>
         </defs>
       </svg>
-      <img className="home-logo-art" src={logoSource} alt={GAME_CONFIG.name} width="864" height="335" />
-      <img className="home-logo-ink" src={logoSource} alt="" width="864" height="335" />
+      <img className="home-logo-art" src={game.logo} alt={game.name} width="864" height="335" />
+      <img className="home-logo-ink" src={game.logo} alt="" width="864" height="335" />
     </div>
   );
 }

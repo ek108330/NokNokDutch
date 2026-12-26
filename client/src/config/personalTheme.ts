@@ -10,19 +10,6 @@ const defaultPersonalTheme: PersonalTheme = "standard";
 export const PersonalThemeContext = createContext<PersonalTheme>(defaultPersonalTheme);
 export const usePersonalTheme = () => useContext(PersonalThemeContext);
 
-function themeStorageKey(accountId?: string) {
-  return accountId ? `ficodutch-theme:${accountId}` : "ficodutch-theme";
-}
-
-export function readPersonalTheme(accountId?: string): PersonalTheme {
-  const saved = localStorage.getItem(themeStorageKey(accountId));
-  return saved && Object.hasOwn(themeLabels, saved) ? saved as PersonalTheme : defaultPersonalTheme;
-}
-
-export function savePersonalTheme(theme: PersonalTheme, accountId?: string) {
-  localStorage.setItem(themeStorageKey(accountId), theme);
-}
-
 export function botThemeIndex(id: string, genericName?: string) {
   if (id.startsWith(accountPrefix)) {
     const index = Number(id.slice(accountPrefix.length)) - 1;

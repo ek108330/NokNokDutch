@@ -19,6 +19,7 @@ export type OfflineTable = {
   playedBotDifficulty?: { round: number; engine: BotDifficulty };
 };
 export type OfflineResult = {
+  gameId?: string;
   id: string;
   ownerId?: string;
   startedAt: number;
@@ -30,6 +31,7 @@ export type OfflineResult = {
   lastRoundBotDifficulty?: BotDifficulty;
 };
 export type SavedHandoff = {
+  gameId?: string;
   hubId: string;
   gameNumber: number;
   state: ReturnType<typeof serializeGame>;
@@ -39,7 +41,7 @@ export type SavedHandoff = {
 export function makeOfflineTable(owner: OfflineIdentity): OfflineTable {
   const player: HubPlayer = { id: owner.id, pseudo: owner.name, isHost: true, connected: true,
     accountId: owner.accountId, avatarStyle: owner.avatarStyle, connectionVersion: 1 };
-  return { owner, hub: { id: crypto.randomUUID(), name: `Hub de ${owner.name}`, hostId: player.id, hostPseudo: player.pseudo,
+  return { owner, hub: { gameId: "dutch", id: crypto.randomUUID(), name: `Hub de ${owner.name}`, hostId: player.id, hostPseudo: player.pseudo,
     players: [player], maxPlayers: 6, status: "waiting", gameStarted: false, gameFinished: false, gameNumber: 1,
     createdAt: Date.now(), variants: DEFAULT_VARIANTS, endThreshold: 100, botDifficulty: DEFAULT_BOT_DIFFICULTY,
     clockVersion: 0, hostPause: null } };
@@ -75,8 +77,10 @@ async function transaction<T>(names: string | string[], mode: IDBTransactionMode
   });
 }
 
-export function readOfflineTable() {
-  return transaction<OfflineTable | undefined>("tables", "readonly", (tx) => tx.objectStore("tables").get("current"));
+export async function readOfflineTable() {
+  const table = await transaction<OfflineTable | undefined>("tables", "readonly", (tx) => tx.objectStore("tables").get("current"));
+  if (table) table.hub.gameId ??= "dutch";
+  return table;
 }
 
 export function saveOfflineTable(table: OfflineTable) {
@@ -84,7 +88,7 @@ export function saveOfflineTable(table: OfflineTable) {
 }
 
 export function saveHandoff(value: SavedHandoff) {
-  return transaction("tables", "readwrite", (tx) => tx.objectStore("tables").put(value, "handoff"));
+  return transaction("tables", "readwrite", (tx) => tx.objectStore("tables").put({ gameId: "dutch", ...value }, "handoff"));
 }
 
 export function readHandoff() {
@@ -97,7 +101,7 @@ export function clearHandoff() {
 
 export function closeOfflineTable(table?: OfflineTable, result?: OfflineResult) {
   return transaction(["tables", "results"], "readwrite", (tx) => {
-    if (result) tx.objectStore("results").put(result);
+    if (result) tx.objectStore("results").put({ gameId: table?.hub.gameId ?? "dutch", ...result });
     const tables = tx.objectStore("tables");
     if (table) tables.put(table, "current");
     else tables.delete("current");

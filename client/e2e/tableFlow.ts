@@ -15,13 +15,6 @@ export function closeSettings(page: Page) {
   return page.getByRole("button", { name: "Fermer les paramètres" }).click();
 }
 
-export async function chooseHomeTheme(page: Page, name: string) {
-  await page.getByRole("button", { name: "Thèmes", exact: true }).click();
-  const themes = page.getByRole("dialog", { name: "Thèmes", exact: true });
-  await themes.getByRole("button", { name, exact: true }).click();
-  await themes.getByRole("button", { name: "Fermer les thèmes" }).click();
-}
-
 export async function openManagement(page: Page) {
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "Gérer la table", exact: true }).click();
@@ -31,12 +24,10 @@ export async function openManagement(page: Page) {
 }
 
 export async function expectScreenFits(page: Page) {
-  const overflow = await page.evaluate(() => {
+  await expect.poll(() => page.evaluate(() => {
     const root = document.scrollingElement!;
-    return { horizontal: root.scrollWidth - window.innerWidth, vertical: root.scrollHeight - window.innerHeight };
-  });
-  expect(overflow.horizontal, "débordement horizontal").toBeLessThanOrEqual(1);
-  expect(overflow.vertical, "débordement vertical").toBeLessThanOrEqual(1);
+    return Math.max(root.scrollWidth - window.innerWidth, root.scrollHeight - window.innerHeight);
+  })).toBeLessThanOrEqual(1);
 }
 
 export async function showHubOptions(page: Page, open = true) {

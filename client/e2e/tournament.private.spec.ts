@@ -445,14 +445,8 @@ test.describe("édition mobile du tournoi", () => {
     await page.screenshot({ path: testInfo.outputPath("08-podium-et-classement-final.png"), scale: "css" });
     await page.getByRole("button", { name: "Retour à l’historique" }).click();
     await page.getByRole("button", { name: "Retour à la vue du tournoi" }).click();
-    const themes = ["pokemon", "one-piece", "noel", "ghibli", "presidentielle", "standard"];
-    for (const theme of themes) {
-      await page.getByRole("button", { name: "Paramètres du jeu" }).click();
-      await page.getByRole("combobox", { name: "Thème" }).selectOption(theme);
-      await page.getByRole("button", { name: "Fermer les paramètres" }).click();
-      await expect(page.locator(".tournament-page")).toHaveAttribute("data-theme", theme);
-      await expect.poll(fit).toEqual([0, 0]);
-    }
+    await expect(page.locator(".tournament-page")).toHaveAttribute("data-theme", "standard");
+    await expect.poll(fit).toEqual([0, 0]);
     await page.getByRole("button", { name: "Lancer la manche suivante, n°14/" }).click();
     await expect(table.locator(".table-player")).toHaveCount(5);
     page.once("dialog", (dialog) => dialog.accept());

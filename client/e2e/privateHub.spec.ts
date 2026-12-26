@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { io } from "socket.io-client";
 import type { HubAdmission, HubDirectorySnapshot, HubMembership } from "../../shared/hubTypes";
 import roundTiming from "../../shared/roundTiming.json" with { type: "json" };
-import { chooseHomeTheme, discard, drawDeck, drawnCard, expectScreenFits, fixDeckOrder, openLobby, openSettings, openTwoPlayerHub, showHubOptions } from "./tableFlow";
+import { discard, drawDeck, drawnCard, expectScreenFits, fixDeckOrder, openLobby, openSettings, openTwoPlayerHub, showHubOptions } from "./tableFlow";
 
 const privateHub = (page: Page) => page.locator(".hub-item").filter({ hasText: `Hub de ${guestName("SalonPrive")}` });
 const requestAdmission = (page: Page) => privateHub(page).getByRole("button", { name: "Rejoindre" }).click();
@@ -17,7 +17,6 @@ test("le Hub privé réserve les admissions à l’hôte et ferme la file au lan
   const outsider = await browser.newPage({ baseURL, viewport });
   try {
     await Promise.all([openLobby(host, "SalonPrive"), openLobby(guest, "InvitePrive"), openLobby(outsider, "AttentePrive")]);
-    await chooseHomeTheme(host, "Noël");
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     const privateSetting = host.getByRole("button", { name: "Hub Privé" });
     const options = host.getByRole("group", { name: "Options du Hub" });
@@ -134,7 +133,6 @@ test("une longue file privée affiche les demandes récentes en premier et les a
     applicant.on("hub:admission", (admission: HubAdmission) => { admissions[index] = admission; });
   }
   try {
-    await chooseHomeTheme(host, "Noël");
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     await showHubOptions(host);
     const privateSetting = host.getByRole("button", { name: "Hub Privé" });

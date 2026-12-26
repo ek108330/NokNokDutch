@@ -6,6 +6,7 @@ const { botDifficulty: _botDifficulties, ...booleanOptions } = optionLabels;
 const { BOT_DIFFICULTIES: botLevels, DEFAULT_BOT_DIFFICULTY, LEGACY_DEFAULT_BOT_DIFFICULTY, botDifficultyLabel } = require("../shared/botDifficulty.ts");
 const { gameBots, validTheme, resolveBotNames } = require("./botNames");
 
+const { gameModules } = require("./gameModules");
 const hubs = new Map();
 const connectedSeats = new Map();
 const departedPlayers = new WeakMap();
@@ -282,7 +283,7 @@ function membership(hub, player) {
 
 function getAllHubs() {
   return Array.from(hubs.values(), (hub) => hub.isPrivate ? {
-    id: hub.id, name: hub.name, creatorAvatar: hub.creatorAvatar, isPrivate: true, isFriendsOnly: hub.isFriendsOnly,
+    gameId: hub.gameId, id: hub.id, name: hub.name, creatorAvatar: hub.creatorAvatar, isPrivate: true, isFriendsOnly: hub.isFriendsOnly,
     gameStarted: hub.gameStarted, gameFinished: hub.gameFinished, isUnranked: hub.isUnranked,
     players: [], status: getHubStatus(hub),
   } : getPublicHub(hub));
@@ -404,6 +405,8 @@ function hubName(pseudo, current) {
 }
 
 function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, rating, identity = {}) {
+  const gameId = identity.gameId === undefined ? "dutch" : identity.gameId;
+  if (!gameModules.has(gameId)) return null;
   const local = identity.localHub;
   if (findPlayerHub(socketId) || local && hubs.has(local.id) || !accountId && guestNameInUse(pseudo)) return null;
   const host = newPlayer(socketId, pseudo, true, accountId, avatarStyle);
@@ -411,6 +414,7 @@ function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, ra
   host.rating = rating;
   Object.assign(host, { ratingAt: identity.ratingAt, initials: identity.initials, guestExpiresAt: identity.guestExpiresAt });
   const hub = {
+    gameId,
     id: local?.id ?? randomUUID(),
     ...(tracked && { tracked: true }),
     name: hubName(pseudo),
@@ -426,9 +430,7 @@ function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, ra
     createdAt: Date.now(),
     hostPause: null,
     clockVersion: 0,
-    botDifficulty: DEFAULT_BOT_DIFFICULTY,
-    variants: { sixCards: false, infinitePose: false, plusMinusOne: false, jokerPlus: false },
-    endThreshold: 100,
+    ...gameModules.get(gameId).defaults(),
   };
   hubs.set(hub.id, hub);
   attachSocket(hub, host, socketId);
@@ -710,6 +712,21 @@ function finishManualResume(hub, resumeAt, now = Date.now()) {
   return true;
 }
 
+function changeHubGame(hub, gameId, defaults) {
+  for (const map of [departedPlayers, publishedVariantRounds, botParticipants, botDifficultyHistory,
+    roundBotConfigurations, lastPlayedBotRound]) map.delete(hub);
+  for (const key of ["manualPause", "roundRating", "resultsRound", "startingRound", "restartAt",
+    "restartVariants", "nextOptions", "initialCardCounts", "memorizationEndsAt", "gameUiVersion",
+    "isUnranked", "isAnonymous", "variants", "botDifficulty", "endThreshold"]) delete hub[key];
+  for (const player of hub.players) {
+    delete player.zeroScoreRound;
+    delete player.rating;
+  }
+  hub.gameNumber++;
+  hub.clockVersion++;
+  Object.assign(hub, defaults, { gameId, gameStarted: false, gameFinished: false });
+}
+
 function startHubGame(socketId, request) {
   const current = findPlayerHub(socketId);
   if (!current?.player.isHost) return { error: "Seul le créateur peut lancer la partie." };
@@ -831,6 +848,7 @@ function resolveEncryptedRelay(socketId, request) {
 }
 
 module.exports = {
+  changeHubGame,
   guestNameInUse, expiredGuests, withPlayerName, returningPlayer, publishRoundVariants, openRoundResults, toggleRoundOption,
   lockNextRound, cancelNextRound, canContinueAlone,
   findPlayerHub, findAccountHub, getPlayingAccounts, getHub: (id) => hubs.get(id),

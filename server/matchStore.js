@@ -226,7 +226,7 @@ function createMatchStore(db, onRewards, onRankingChange) {
     `, [humanOpponents.map(({ accountId }) => accountId), humanOpponents.map(({ rank }) => rank)]);
   }
 
-  async function finish(id, status, raw, now = Date.now(), table, botDifficulties, lastRoundBots) {
+  async function finish(id, status, raw, now = Date.now(), table, botDifficulties, lastRoundBots, reason) {
     let rewardUpdates;
     const saved = await db.transaction(async (tx) => {
       const { rows } = await tx.query("SELECT started_at, ended_at, checkpoint FROM matches WHERE id = $1 FOR UPDATE", [id]);
@@ -255,6 +255,7 @@ function createMatchStore(db, onRewards, onRankingChange) {
         }
       }
       if (!report) return false;
+      if (reason === "game-change") report.reason = reason;
       if (botDifficulties ?? match.checkpoint?.botDifficulties) report.botDifficulties = botDifficulties ?? match.checkpoint.botDifficulties;
       if (lastRoundBots ?? match.checkpoint?.lastRoundBots) report.lastRoundBots = lastRoundBots ?? match.checkpoint.lastRoundBots;
       const legacyRecords = new Map((report.awards.luckyLuke ?? []).map(({ players, value }) =>
@@ -290,6 +291,7 @@ function createMatchStore(db, onRewards, onRankingChange) {
   }
 
   async function importOffline(account, raw, now = Date.now()) {
+    if (raw?.gameId !== undefined && raw.gameId !== "dutch") return false;
     const { id, startedAt, endedAt, players, ownerId, rounds, report, status, lastRoundBotDifficulty } = raw ?? {};
     if (ownerId !== account.id || !matchPattern.test(typeof id === "string" ? id : "") ||
         !Number.isSafeInteger(startedAt) || startedAt <= 0 ||

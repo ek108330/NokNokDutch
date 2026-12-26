@@ -4,8 +4,8 @@ import { lazy, useState, useEffect, useCallback, useLayoutEffect, useRef, type R
 import { GAME_CONFIG, hubStatusLabels } from "./config/gameConfig";
 import { updateHomeLayout } from "./config/homeLayout";
 import { tutorialChapterIds, tutorialChaptersByName, tutorialPath } from "./config/tutorialRoutes";
-import { hubPlayerName, PersonalThemeContext, readPersonalTheme, savePersonalTheme,
-  type PersonalTheme } from "./config/personalTheme";
+import { hubPlayerName, PersonalThemeContext } from "./config/personalTheme";
+import { games, useGameSelection, selectedGame } from "./config/games";
 import { BookOpen, Plus, Settings, X } from "lucide-react";
 import "./App.css";
 import { socket, connectToServer, disconnectFromServer } from "./network/socket";
@@ -33,7 +33,7 @@ import HubPreview from "./ui/HubPreview";
 import HubName from "./ui/HubName";
 import HomeActivity from "./ui/HomeActivity";
 import HomeLogo from "./ui/HomeLogo";
-import HomeThemes from "./ui/HomeThemes";
+import HomeGames from "./ui/HomeGames";
 import PlayerAvatar from "./ui/PlayerAvatar";
 import Link from "./ui/ScreenLink";
 import type { AvatarLeaveGuard } from "./ui/AvatarEditor";
@@ -90,6 +90,16 @@ function readTutorialProgress(): string[] {
   } catch { return []; }
 }
 
+function roundBoundary(state: HostRound["state"]) {
+  return {
+    entries: matchEntries(state.journal).filter(({ kind }) => kind !== "look" && kind !== "match-end").map((entry) =>
+      entry.kind === "deal" ? { ...entry, players: entry.players.map((player) => ({
+        id: player.id, cards: player.cards.filter(({ blackKing }) => blackKing),
+      })) } : entry),
+    nextVariants: state.result?.nextVariants,
+  };
+}
+
 function prepareGame(hub: Hub) {
   const initial = createRound(hub.players.map(({ id, pseudo, accountId, isBot }) => ({ id, pseudo, accountId, isBot, totalScore: 0 })),
     hub.variants, hub.endThreshold, 1, Math.random, true);
@@ -123,7 +133,7 @@ function App() {
   const [leavingTable, setLeavingTable] = useState(false);
   const [personalStats, setPersonalStats] = useState("");
   const [leaveTableError, setLeaveTableError] = useState("");
-  const themeDialog = useRef<HTMLDialogElement>(null);
+  const gamesDialog = useRef<HTMLDialogElement>(null);
   const [pendingAdmission, setPendingAdmission] = useState<{ hubId: string; status: "waiting" | "capacity" | "next-round" } | null>(null);
   const [currentHub, setCurrentHub] = useState<CurrentHub | null>(null);
   const [session, setSession] = useState(readHubSession);
@@ -224,9 +234,8 @@ function App() {
     setScoreRound(activeMatchId && number !== null ? { matchId: activeMatchId, number } : null);
   }, [activeMatchId]);
   const unseenRewards = rewards.data?.badges.some(({ unseen }) => unseen) || (tournamentNotifications && tournamentData?.rewardEvents?.some(({ unseen }) => unseen));
-  const [themePreference, setThemePreference] = useState<{ accountId?: string; theme: PersonalTheme }>(
-    () => ({ theme: readPersonalTheme() }));
-  const theme = themePreference.accountId === account?.id ? themePreference.theme : readPersonalTheme(account?.id);
+  const theme = "standard";
+  const { game, selectGame, gestures, orderedHubs } = useGameSelection(homeEntry && !session, hubs);
 
   useEffect(() => {
     let active = true;
@@ -337,11 +346,6 @@ function App() {
     return () => { delete document.body.dataset.personalTheme; };
   }, [theme]);
 
-  function changeTheme(value: PersonalTheme) {
-    savePersonalTheme(value, account?.id);
-    setThemePreference({ accountId: account?.id, theme: value });
-    if (hubRef.current?.hostId === sessionRef.current?.playerId) socket.emit("hub:theme", value);
-  }
 
   const peers = useHubPeers(currentHub, playerId, networkReady);
   const awaitingPeers = import.meta.env.VITE_LEGACY_HUB_GAMEPLAY === "1" && !!currentHub && !currentHub.gameStarted &&
@@ -553,13 +557,7 @@ function App() {
     // A returning player can make the server take over before it receives the request.
     const mayTransfer = hasHumanOpponent || hub.players.length === 1;
     const request = { hubId: hub.id, gameNumber: hub.gameNumber, roundNumber,
-      ...(mayTransfer && { boundary: {
-        entries: matchEntries(state.journal).filter(({ kind }) => kind !== "look" && kind !== "match-end").map((entry) =>
-          entry.kind === "deal" ? { ...entry, players: entry.players.map((player) => ({
-            id: player.id, cards: player.cards.filter(({ blackKing }) => blackKing),
-          })) } : entry),
-        nextVariants: state.result?.nextVariants,
-      } }) };
+      ...(mayTransfer && { boundary: roundBoundary(state) }) };
     startingRound.current = true;
     if (mayTransfer) {
       try {
@@ -612,6 +610,11 @@ function App() {
     }
 
     function applyHub(update: Hub, serverTime: number) {
+      selectGame(update.gameId);
+      if (hubRef.current?.id === update.id && hubRef.current.gameId !== update.gameId && !update.gameStarted) {
+        storeHostRound(null);
+        void clearHandoff().catch(() => {});
+      }
       const receivedAt = performance.now();
       const previous = hubRef.current?.id === update.id ? hubRef.current : null;
       let memorizationDeadline = previous?.gameNumber === update.gameNumber ? previous.memorizationDeadline : undefined;
@@ -882,7 +885,7 @@ function App() {
       window.clearTimeout(resumeRetry);
       disconnectFromServer();
     };
-  }, [clearTable, navigate, setPreviewHubId, storeHostRound, storeHub, storeReady, storeSession]);
+  }, [clearTable, navigate, selectGame, setPreviewHubId, storeHostRound, storeHub, storeReady, storeSession]);
 
   useEffect(() => {
     if (!networkReady || !currentHub?.hostPause || currentHub.hostId !== playerId ||
@@ -999,7 +1002,7 @@ function App() {
           version: 1, id: hub.id, hostId: hub.hostId, ownerId: table.owner.accountId, gameNumber: hub.gameNumber,
           gameUiVersion: hub.gameUiVersion, createdAt: hub.createdAt, round: game?.roundNumber, results: game?.phase === "results", excluded,
           roundBotDifficulty: table.roundBotDifficulty, playedBotDifficulty: table.playedBotDifficulty,
-          bots: hub.players.filter(({ isBot }) => isBot).map(({ id }) => ({ id })), guestToken: token, theme,
+          bots: hub.players.filter(({ isBot }) => isBot).map(({ id }) => ({ id })), guestToken: token, gameId: table.hub.gameId ?? 'dutch',
           variants: game?.variants ?? hub.variants, endThreshold: hub.endThreshold, botDifficulty: hub.botDifficulty,
           isPrivate: hub.isPrivate, isFriendsOnly: hub.isFriendsOnly, isAnonymous: hub.isAnonymous,
           isUnranked: game?.isUnranked ?? hub.isUnranked,
@@ -1048,7 +1051,7 @@ function App() {
       alert("Connexion au serveur en cours. Réessaie dans un instant.");
       return;
     }
-    try { socket.emit("hub:create", { guestToken: await guestToken(), theme }); }
+    try { socket.emit("hub:create", { guestToken: await guestToken(), gameId: game.id }); }
     catch { setSessionNotice("Impossible de préparer ta session invité. Réessaie."); }
   }
 
@@ -1317,11 +1320,10 @@ function App() {
     const isHost = currentHub?.hostId === playerId;
     const previewListing = hubs.find(({ id, isPrivate }) => id === previewHub?.id && !isPrivate);
     return (
-      <main className="home-page" data-theme={theme} data-home-entry={homeEntry || undefined} data-hub-lobby={!!currentHub || undefined}>
-        {theme === "noel" && <div className="home-snow" aria-hidden="true" />}
+      <main className="home-page" data-theme={theme} data-game={game.id} {...gestures} data-home-entry={homeEntry || undefined} data-hub-lobby={!!currentHub || undefined}>
         <header className="top-bar home-top-bar">
           <div className={offlineMode ? "brand home-brand-offline" : "brand"}>
-            <HomeLogo />
+            <HomeLogo game={game} />
             {offlineMode && <span className="home-offline-status" role="status">Mode hors ligne activé</span>}
           </div>
           {homeEntry && networkReady && !session ? <div className="home-settings-stack">
@@ -1411,10 +1413,13 @@ function App() {
                   <div className="hub-list">
                     {hubs.length === 0 ? (
                       <p className="empty-hubs">Aucun Hub disponible.</p>
-                    ) : hubs.map((hub) => (
-                      <div className="hub-item" key={hub.id}>
+                    ) : orderedHubs.map((hub, index) => (
+                      <div className="hub-item" key={hub.id}
+                        style={index > 0 && selectedGame(hub.gameId) !== game && selectedGame(orderedHubs[index - 1].gameId) === game
+                          ? { borderTop: "2px solid currentColor", marginTop: 8 } : undefined}>
                         <div className="hub-info">
                           <strong><HubName hub={hub} /></strong>
+                          <span>{selectedGame(hub.gameId).name}</span>
                           {"gameStarted" in hub
                             ? <span>Hub Privé{hub.isFriendsOnly && " · Amis"} · {hub.gameFinished ? "Terminée" : hub.gameStarted ? "En partie" : "En attente"}</span>
                             : <span>{hub.isFriendsOnly ? "Hub Amis · " : `${hub.playerCount}/${hub.maxPlayers} joueurs · `}{hubStatusLabels[hub.status]}</span>}
@@ -1460,12 +1465,12 @@ function App() {
                 <span>Classement</span>
               </button>
             </>}
-            <button type="button" aria-haspopup="dialog" onClick={() => themeDialog.current?.showModal()}>
-              <span>Thèmes</span>
+            <button type="button" aria-haspopup="dialog" onClick={() => gamesDialog.current?.showModal()}>
+              <span>Jeux</span>
             </button>
           </nav>
           {!offlineAvailable && <HomeActivity ready={networkReady && !!homeIdentity} guestToken={guestPresenceToken} />}
-          <HomeThemes dialog={themeDialog} theme={theme} onThemeChange={changeTheme} />
+          <HomeGames dialog={gamesDialog} selected={game.id} onSelect={selectGame} />
         </footer>}
       </main>
     );
@@ -1481,10 +1486,19 @@ function App() {
         playSound={playSound} completed={tutorialProgress} onChapterComplete={recordTutorialChapter} />)}
       <FriendHubInvitations available={!!account && networkReady && !offlineMode && !offlineTable && !tournamentData?.active && !(currentHub?.gameStarted && !currentHub.gameFinished)}
         onJoin={() => navigate("/")} />
-      <GameSettings dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
+      {currentHub && games.length > 1 && <HomeGames dialog={gamesDialog} selected={game.id} onSelect={gameId => {
+        if (gameId === game.id) return;
+        const state = hostRoundRef.current?.state;
+        socket.emit("hub:change-game", { hubId: currentHub.id, gameId, gameNumber: currentHub.gameNumber,
+          roundNumber: currentHub.resultsRound, boundary: state?.journal ? roundBoundary(state) : undefined },
+          (ok: boolean) => { if (!ok) setSessionNotice("Le changement de jeu est indisponible."); });
+      }} />}
+      <GameSettings onGames={games.length > 1 && currentHub && currentHub.hostId === playerId && networkReady &&
+        (!currentHub.gameStarted || currentHub.gameFinished || (currentHub.resultsRound !== undefined && !currentHub.startingRound))
+        ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
         effectsVolume={effectsVolume} onEffectsVolumeChange={changeEffectsVolume}
         hapticsEnabled={hapticsEnabled} onHapticsChange={changeHapticsEnabled}
-        theme={theme} onThemeChange={changeTheme} management={path === tournamentPath ? undefined : management}
+        management={path === tournamentPath ? undefined : management}
         home={path === "/" && !currentHub && !offlineTable}
         onEndGame={offlineTable && legacyOffline ? () => offlineEndGame.current?.() : management ? interrupt : undefined}
         onTutorial={() => navigate(tutorialPath)}

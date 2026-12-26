@@ -2,7 +2,6 @@ import { useId, useState, type RefObject } from "react";
 import { BookOpen, GraduationCap, LogOut, UserRound, Users, X } from "lucide-react";
 import HubManagement, { InterruptConfirmation, type HubManagementOptions } from "./HubManagement";
 import Rules from "./Rules";
-import { themeLabels, type PersonalTheme } from "../config/personalTheme";
 
 type Props = {
   dialog: RefObject<HTMLDialogElement | null>;
@@ -12,9 +11,8 @@ type Props = {
   onEffectsVolumeChange: (value: number) => void;
   hapticsEnabled: boolean;
   onHapticsChange: (enabled: boolean) => void;
-  theme: PersonalTheme;
+  onGames?: () => void;
   home?: boolean;
-  onThemeChange: (theme: PersonalTheme) => void;
   management?: HubManagementOptions;
   onEndGame?: () => void;
   onAccount?: () => void;
@@ -34,7 +32,7 @@ function VolumeSlider({ label, value, onChange }: { label: string; value: number
 }
 
 export default function GameSettings({ dialog, musicVolume, effectsVolume, onMusicVolumeChange, onEffectsVolumeChange,
-  hapticsEnabled, onHapticsChange, theme, home, onThemeChange, management, onEndGame, onAccount, onTutorial, onSignOut, onLeave }: Props) {
+  hapticsEnabled, onHapticsChange, home, onGames, management, onEndGame, onAccount, onTutorial, onSignOut, onLeave }: Props) {
   const title = useId();
   const [panel, setPanel] = useState<"settings" | "rules" | "table" | "end">("settings");
   const showRules = panel === "rules";
@@ -71,12 +69,7 @@ export default function GameSettings({ dialog, musicVolume, effectsVolume, onMus
             <button type="button" className="settings-close" aria-label="Fermer les paramètres" autoFocus
               onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button>
           </header>
-          <label className="personal-theme-setting">
-            Thème
-            <select value={theme} onChange={(event) => onThemeChange(event.target.value as PersonalTheme)}>
-              {Object.entries(themeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-          </label>
+          {onGames && <button type="button" onClick={onGames}>Changer de jeu</button>}
           <div className="settings-audio" role="group" aria-label="Audio">
             <VolumeSlider label="Volume des musiques" value={musicVolume} onChange={onMusicVolumeChange} />
             <VolumeSlider label="Volume des effets sonores" value={effectsVolume} onChange={onEffectsVolumeChange} />

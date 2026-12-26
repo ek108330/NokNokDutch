@@ -4,12 +4,14 @@ const cors = require("cors");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { Server } = require("socket.io");
+const { gameDatabase } = require("./gameDatabase");
+const { gameModules, canChangeGame } = require("./gameModules");
 const { openDatabase } = require("./database");
 const { createMetrics } = require("./metrics");
 const { createReadCache } = require("./readCache");
 const { createHubSync } = require("./hubSync");
 const { createHostBackups } = require("./hostBackups");
-const { createHubGameplay, firstServerRound } = require("./hubGameplay");
+const { createHubGameplay, firstServerRound } = gameModules.get("dutch").gameplay;
 const { readHubBoundary, handoffRounds } = require("./hubBoundary");
 const { completedRoundsAfter } = require("../client/src/game/matchJournal.ts");
 const { matchStatistics } = require("../client/src/game/matchStatistics.ts");
@@ -21,10 +23,10 @@ const { roundStartMs } = require("../shared/roundTiming.json");
 const endThresholds = require("../shared/endThresholds.json");
 const { ratingProtectionMs } = require("../shared/accountTiming.json");
 const { createGuestSessions } = require("./guestSessions");
-const { validTheme, resolveBotNames } = require("./botNames");
+const { resolveBotNames } = require("./botNames");
 const { DEFAULT_BOT_DIFFICULTY } = require("../shared/botDifficulty.ts");
 const {
-  getAllHubs, createHub, joinHub, updateHubSettings, startHubGame, scheduleFirstRound, resolvePeerRelay, removePlayer,
+  changeHubGame, getAllHubs, createHub, joinHub, updateHubSettings, startHubGame, scheduleFirstRound, resolvePeerRelay, removePlayer,
   disconnectPlayer, resumeHub, completeHostResume, expireHostPause, finishHubGame, canRestartHubGame, restartHubGame,
   changeManualPause, finishManualResume,
   addHubBot, createHubBot, seatHubBot, removeHubGuest, interruptHub, relayLobbyMessage, resolveEncryptedRelay, findPlayerHub, getHub, getActiveMatchIds,
@@ -1021,6 +1023,44 @@ io.on("connection", (socket) => {
     acknowledge(true);
   });
 
+  onEvent("hub:change-game", async (request, acknowledge) => {
+    if (typeof acknowledge !== "function") return;
+    const current = findPlayerHub(socket.id);
+    if (!current) return acknowledge(false);
+    const { hub } = current;
+    try {
+      const changed = await withHubSeats(hub, async () => {
+        if (!canChangeGame(current, request, gameModules) || findPlayerHub(socket.id)?.hub !== hub) return false;
+        closing.add(hub.id);
+        try {
+          const defaults = gameModules.get(request.gameId).defaults();
+          if (hub.gameStarted && !hub.gameFinished) {
+            const state = hub.authoritative ? hubGameplay.get(hub)?.state :
+              readHubBoundary(hub, request.boundary, [...(gameRosters.get(hub)?.values() ?? [])],
+                ratingRoundStarts.get(hub), unrankedRounds.get(hub));
+            if (state?.phase !== "results" || state.startingNextRound || state.result.gameWinnerIds.length ||
+                state.roundNumber !== hub.resultsRound) return false;
+            if (tracksMatches(hub)) {
+              const rounds = completedRoundsAfter(state.journal, hub.roundRating?.number ?? 0);
+              const through = rounds.length ? await persistRatings(hub, rounds, hub.authoritative ? "server" : "local")
+                : hub.roundRating?.number;
+              if (through !== state.roundNumber) return false;
+              const report = rankedReport(hub, matchStatistics(state.journal, "interrupted"), through);
+              if (!report || !await matchStore.finish(matchId(hub), "interrupted", report, Date.now(),
+                undefined, getBotDifficultyHistory(hub), getLastRoundBots(hub, through), "game-change")) return false;
+            }
+          }
+          hubGameplay.drop(hub);
+          changeHubGame(hub, request.gameId, defaults);
+          return true;
+        } finally {
+          closing.delete(hub.id);
+        }
+      });
+      acknowledge(!!changed);
+    } catch (error) { socketError(socket, error, acknowledge); }
+  });
+
   onEvent("hub:create", (data) => {
     if (socket.data.offlineMode || !checkClientBuild(socket)) return;
     void admit(socket, data, async (identity) => {
@@ -1030,7 +1070,7 @@ io.on("connection", (socket) => {
       const rating = identity.id ? await matchStore?.getRating(identity.id) : undefined;
       if (!socket.connected || socket.data.offlineMode) return;
       const membership = createHub(socket.id, identity.pseudo, identity.id, !!matchStore, identity.avatarStyle,
-        rating, { ...identity, theme: data?.theme });
+        rating, { ...identity, gameId: data?.gameId });
       if (!membership) return socket.emit("hub:error", "Tu appartiens déjà à un Hub.");
       privateRequests.delete(socket.id);
       socket.emit("hub:created", membership, Date.now());
@@ -1070,7 +1110,7 @@ io.on("connection", (socket) => {
       const rating = identity.id ? await matchStore?.getRating(identity.id) : undefined;
       if (!socket.connected || socket.data.offlineMode) return;
       const membership = createHub(socket.id, identity.pseudo, identity.id, !!matchStore, identity.avatarStyle,
-        rating, { ...identity, theme: data.theme, localHub: {
+        rating, { ...identity, gameId: data.gameId, localHub: {
           id, hostId, gameNumber, createdAt, round, bots, results: data.results === true,
           gameUiVersion: data.gameUiVersion, roundBotDifficulty: data.roundBotDifficulty, playedBotDifficulty: data.playedBotDifficulty,
           variants: Object.fromEntries(keys.map((key) => [key, data.variants[key]])),
@@ -1538,13 +1578,6 @@ io.on("connection", (socket) => {
     broadcastHubs();
   });
 
-  onEvent("hub:theme", (theme) => {
-    const current = findPlayerHub(socket.id);
-    if (!current?.player.isHost || !validTheme(theme) || theme === current.hub.theme) return;
-    current.hub.theme = theme;
-    resolveBotNames(current.hub);
-    broadcastHubs();
-  });
 
   onEvent("hub:remove-guest", async (request) => {
     const { hubId, playerId } = request ?? {};
@@ -1722,7 +1755,7 @@ async function start() {
     (process.env.TOURNAMENT_PREVIEW_HANDLES ?? process.env.TOURNAMENT_PREVIEW_HANDLE)
     ? require("./tournaments") : null;
   const tournamentOptions = tournaments?.tournamentOptions();
-  const db = await openDatabase({ ...tournamentOptions?.database, metrics });
+  const db = gameDatabase(await openDatabase({ ...tournamentOptions?.database, metrics }), "dutch");
   guestSessions = await createGuestSessions(db);
   setInterval(() => {
     let updated = false;

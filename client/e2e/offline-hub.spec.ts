@@ -41,7 +41,7 @@ test("le hub ouvert hors ligne retrouve sa table et se publie à la reconnexion"
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: /^Hors ligne$/ })).toBeVisible();
   const shortcuts = page.getByRole("navigation", { name: "Raccourcis" });
-  await expect(shortcuts.getByRole("button")).toHaveText(["Mes stats", "Médailles", "Classement", "Thèmes"]);
+  await expect(shortcuts.getByRole("button")).toHaveText(["Mes stats", "Médailles", "Classement", "Jeux"]);
   await expect(shortcuts).toBeInViewport({ ratio: 1 });
   await expect(shortcuts).toHaveCSS("height", "31px");
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(780);

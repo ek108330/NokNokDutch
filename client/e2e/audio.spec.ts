@@ -30,7 +30,7 @@ test("les musiques et les effets ont des volumes indépendants et persistants", 
   await expect(haptics).toBeChecked();
   await haptics.uncheck();
   const theme = settings.getByRole("combobox", { name: "Thème" });
-  await theme.selectOption("standard");
+  await expect(theme).toHaveCount(0);
   await expect(settings.getByRole("link", { name: "Crédits audio" })).toHaveAttribute("href", "/audio/credits.txt");
   await page.screenshot({ path: testInfo.outputPath("parametres-audio-menu-mobile.png") });
   await music.fill("24");
@@ -42,7 +42,7 @@ test("les musiques et les effets ont des volumes indépendants et persistants", 
   await expect(music).toHaveValue("24");
   await expect(effects).toHaveValue("42");
   await expect(haptics).not.toBeChecked();
-  await expect(theme).toHaveValue("standard");
+  await expect(theme).toHaveCount(0);
   await effects.press("Home");
   const clicks = await heardTone(page, 1_280);
   await closeSettings(page);

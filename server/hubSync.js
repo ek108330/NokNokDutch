@@ -5,7 +5,7 @@ const previewRoom = (id) => `hubs:preview:${id}`;
 
 function listing(hub, status) {
   const { id, name, creatorAvatar, isFriendsOnly, isPrivate, isUnranked, gameStarted, gameFinished } = hub;
-  const base = { id, name, creatorAvatar, isFriendsOnly, isUnranked, status };
+  const base = { gameId: hub.gameId, id, name, creatorAvatar, isFriendsOnly, isUnranked, status };
   if (isPrivate) return { ...base, isPrivate, gameStarted, gameFinished };
   return { ...base, playerCount: Math.min(hub.players.length, hub.maxPlayers), maxPlayers: hub.maxPlayers,
     hostAccountId: hub.players.find(({ isHost }) => isHost)?.accountId, hasBot: hasRoomForFriend(hub) && hub.players.some(({ isBot }) => isBot) };
@@ -14,7 +14,7 @@ function listing(hub, status) {
 function preview(hub, view) {
   if (hub.isPrivate) return null;
   return {
-    id: view.id, name: view.name, creatorAvatar: view.creatorAvatar, status: view.status, isUnranked: view.isUnranked,
+    gameId: view.gameId, id: view.id, name: view.name, creatorAvatar: view.creatorAvatar, status: view.status, isUnranked: view.isUnranked,
     maxPlayers: view.maxPlayers, endThreshold: view.endThreshold, variants: view.variants, botDifficulty: view.botDifficulty,
     players: view.players.filter(({ waitingForBot }) => !waitingForBot)
       .map(({ id, pseudo, isHost, isBot, namedInHub }) => ({ id, pseudo, isHost, isBot, namedInHub })),

@@ -236,7 +236,7 @@ test("deux manches jusqu’au seuil puis nouvelle partie à zéro dans le même 
     await expect(chat(guest).getByRole("log")).toHaveCSS("font-size", "11.84px");
     await guest.screenshot({ path: testInfo.outputPath("chat-hub-portrait.png") });
     const settings = await openSettings(guest);
-    await settings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "Noël" });
+    await expect(settings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
     await closeSettings(guest);
     await host.getByRole("slider").press("Home");
     await host.getByRole("button", { name: "+1 / -1", exact: true }).click();
@@ -409,18 +409,14 @@ test("deux manches jusqu’au seuil puis nouvelle partie à zéro dans le même 
     }
     await guest.screenshot({ path: testInfo.outputPath("musique-where-was-i-manche-2.png") });
     const tableSettings = await openSettings(guest);
-    await tableSettings.getByRole("combobox", { name: "Thème" }).selectOption({ label: "Pokémon" });
+    await expect(tableSettings.getByRole("combobox", { name: "Thème" })).toHaveCount(0);
     await closeSettings(guest);
-    const pokemonTable = guest.locator(".game-table");
-    await expect(pokemonTable).toHaveCSS("background-image", /table-pokemon-2\.webp/);
-    await expect(pokemonTable).toHaveCSS("background-size", /cover$/);
-    await expect(pokemonTable).toHaveCSS("background-position", /80% 56%$/);
+    const dutchTable = guest.locator(".game-table");
+    await expect(dutchTable).toHaveAttribute("data-theme", "standard");
     await guest.screenshot({ path: testInfo.outputPath("04-couronne-manche-2.png") });
     await guest.setViewportSize({ width: 390, height: 844 });
-    await expect(pokemonTable).toHaveCSS("background-image", /table-pokemon-2-portrait\.webp/);
-    await expect(pokemonTable).toHaveCSS("background-size", /cover$/);
-    await expect(pokemonTable).toHaveCSS("background-position", /50% 50%$/);
-    await guest.screenshot({ path: testInfo.outputPath("04-table-pokemon-portrait.png") });
+    await expect(dutchTable).toHaveAttribute("data-theme", "standard");
+    await guest.screenshot({ path: testInfo.outputPath("04-table-dutch-portrait.png") });
     await guest.setViewportSize({ width: 844, height: 390 });
     await guest.getByRole("button", { name: "Carte 1 face cachée", exact: true }).click();
     await expect(guest.locator(".position-bottom .playing-card.face-up")).toHaveCount(1);

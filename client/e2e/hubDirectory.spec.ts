@@ -69,3 +69,17 @@ test("le répertoire, l’aperçu en direct et l’état des Hubs sont distribu�
     await Promise.all([visitor.close(), otherHost.close()]);
   }
 });
+
+for (const [width, height, deviceScaleFactor] of [[360, 640, 3], [360, 780, 3], [360, 800, 3], [800, 360, 3], [1280, 800, 1]]) {
+  test("Cardz " + width + "x" + height, async ({ browser, baseURL }, testInfo) => {
+    const page = await browser.newPage({ baseURL, viewport: { width, height }, deviceScaleFactor });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Jeux", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Jeux" });
+    await expect(dialog.getByRole("button", { name: "NokNokDutch" })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath("games.png") });
+    await dialog.getByRole("button", { name: "NokNokDutch" }).click();
+    await expect(dialog).toBeHidden();
+    await page.close();
+  });
+}

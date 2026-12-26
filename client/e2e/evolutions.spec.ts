@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { FriendsList } from "../../shared/friends";
-import { chooseHomeTheme, fixDeckOrder } from "./tableFlow";
+import { fixDeckOrder } from "./tableFlow";
 
 const createHub = (page: Page) => page.getByRole("button", { name: "Créer un Hub", exact: true });
 const name = (page: Page) => page.locator(".home-identity > span:last-child");
@@ -80,7 +80,6 @@ test("un humain peut reprendre le nom d’un bot et le suffixe est partagé par 
   const guest = await browser.newPage({ baseURL });
   try {
     await register(host, "HoteDesBots");
-    await chooseHomeTheme(host, "Pokémon");
     await createHub(host).click();
     let alias = "";
     for (let count = 0; count < 4 && !alias; count++) {

@@ -1,0 +1,28 @@
+const catalog = require("../shared/games.json");
+const { DEFAULT_BOT_DIFFICULTY } = require("../shared/botDifficulty.ts");
+
+const modules = {
+  dutch: {
+    gameplay: require("./hubGameplay"),
+    defaults: () => ({
+      botDifficulty: DEFAULT_BOT_DIFFICULTY,
+      variants: { sixCards: false, infinitePose: false, plusMinusOne: false, jokerPlus: false },
+      endThreshold: 100,
+    }),
+  },
+};
+const gameModules = new Map(catalog.map(({ id }) => {
+  if (!Object.hasOwn(modules, id)) throw new Error("Module indisponible : " + id);
+  return [id, modules[id]];
+}));
+
+function canChangeGame({ hub, player }, request, registry) {
+  if (!player.isHost || !player.connected || hub.tournamentId || hub.hostPause || hub.restartAt ||
+      hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
+      !registry.has(request.gameId) || hub.gameId === request.gameId ||
+      hub.players.some(member => member.waitingForBot)) return false;
+  return !hub.gameStarted || hub.gameFinished ||
+    (hub.resultsRound !== undefined && hub.resultsRound === request.roundNumber && hub.startingRound === undefined);
+}
+
+module.exports = { gameModules, canChangeGame };
