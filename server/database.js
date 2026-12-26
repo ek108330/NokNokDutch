@@ -33,7 +33,11 @@ async function openDatabase({ url = process.env.DATABASE_URL, local = process.en
     };
   } else if (local) {
     const { PGlite } = require("@electric-sql/pglite");
-    const embedded = new PGlite(local);
+    const preview = process.env.RENDER && local === "memory://";
+    const embedded = new PGlite(local, preview ? {
+      loadDataDir: await fs.openAsBlob(path.join(__dirname, "node_modules/card7-empty.tar")),
+      postgresqlconf: ["shared_buffers=8MB", "max_connections=10", "work_mem=1MB"],
+    } : {});
     metrics?.database("pglite");
     db = {
       query: query(embedded),
