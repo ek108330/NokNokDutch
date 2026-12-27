@@ -3,7 +3,7 @@ import { botChoice } from "../../shared/card7/bot.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deck, score, type Card } from "../../shared/card7/deck.ts";
-import { start, play, leave, nextRound, targets, type Game } from "../../shared/card7/engine.ts";
+import { botDelay, start, play, leave, nextRound, targets, type Game } from "../../shared/card7/engine.ts";
 
 const random = () => 0;
 type Face = number | Exclude<Card["kind"], "number" | "minus">;
@@ -243,4 +243,21 @@ test("Card7 conserve le doublon affiché jusqu’à la manche suivante sans le c
   assert.equal(project(protectedGame).players[0].eliminationCard, undefined);
   assert.equal(protectedGame.players[0].status, "active");
   conserved(protectedGame);
+});
+
+test("Card7 temporise les bots pour les panneaux, même après un arrêt immédiat", () => {
+  const game = setup([[4], [5], [6]], [7, 5]);
+  act(game, "draw");
+  assert.equal(botDelay(game, game.motion!.at), 1100);
+  act(game, "draw");
+  const at = game.motion!.at;
+  assert.ok(botDelay(game, at) >= 3000);
+  assert.ok(play(game, { action: "stop", version: game.version, playerId: "2" }, at + 100, random));
+  assert.ok(botDelay(game, at + 100) >= 2900);
+  assert.equal(botDelay(game, at + 4000), 1100);
+  const special = setup([[4], [5]], ["four", 5]);
+  act(special, "draw");
+  assert.ok(botDelay(special, special.motion!.at) >= 3000);
+  act(special, 1);
+  assert.ok(botDelay(special, special.motion!.at) >= 3000);
 });

@@ -1,6 +1,6 @@
 const { applyNextOptions } = require("./hubManager");
 const { createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
-const { leave, nextRound } = require("../shared/card7/engine.ts");
+const { botDelay, leave, nextRound } = require("../shared/card7/engine.ts");
 
 function card7Tables(getHub, broadcast, save, replaceBots) {
   const games = new WeakMap();
@@ -89,7 +89,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
       if (getHub(hub.id) !== hub || games.get(hub) !== entry || hub.gameNumber !== entry.number) return;
       automatic(game, hub, Date.now());
       broadcast();
-    }, bot ? 1100 : Math.max(1, game.decision.deadline - now)).unref();
+    }, bot ? botDelay(game, now) : Math.max(1, game.decision.deadline - now)).unref();
   }
 
   const ratings = hub => new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.accountId, p.rating]));

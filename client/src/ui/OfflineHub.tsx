@@ -1,4 +1,4 @@
-import { counters } from "../../../shared/card7/engine";
+import { botDelay, counters } from "../../../shared/card7/engine";
 import { Card7Table } from "./Card7";
 import { automatic, choose, createCard7, project } from "../../../shared/card7/view";
 import { selectedGame } from "../config/games";
@@ -86,7 +86,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
     const timer = setTimeout(() => {
       const next = structuredClone(card7);
       if (automatic(next, hub, Date.now())) setCard7(next);
-    }, bot ? 1100 : Math.max(1, card7.decision.deadline - Date.now() + 1));
+    }, bot ? botDelay(card7, Date.now()) : Math.max(1, card7.decision.deadline - Date.now() + 1));
     return () => clearTimeout(timer);
   }, [hub, card7]);
   const [game, setGame] = useState(() => restoreGame(initial));

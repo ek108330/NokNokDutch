@@ -327,13 +327,13 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 
 .c7-actions button:disabled { opacity: .58; }
 .c7-effect-card { position: absolute; left: 3%; top: 0; filter: drop-shadow(0 1px 5px #f4cb69); }
-.c7-effect { position: absolute; top: 49%; left: 50%; translate: -50% -50%; width: max-content;
+.c7-effect { width: max-content;
   max-width: 95%; padding: 5px 8px; border-radius: 9px; background: #051a32; color: #ffdf97;
   border: 1px solid var(--rail); text-align: center; font: bold clamp(11px,3.3cqw,16px)/1.15 system-ui; pointer-events: none; }
 .c7-table:has(.c7-effect) .c7-piles { top: 41%; --size: min(10cqw,5.5cqh,60px); }
 @container (aspect-ratio > 1/1) {
   .c7-table:has(.c7-effect) .c7-piles { top: 37%; }
-  .c7-effect { top: 49%; font-size: min(3.2cqh,16px); padding: 2px 6px; }
+  .c7-effect { font-size: min(3.2cqh,16px); padding: 2px 6px; }
 }
 
 .c7-medals { display: grid; grid-template-columns: repeat(auto-fit,minmax(137px,1fr)); gap: 9px; }

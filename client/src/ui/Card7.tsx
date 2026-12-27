@@ -10,6 +10,7 @@ import { durations, goals } from "../../../shared/card7/view";
 import RatingBadge from "./RatingBadge";
 import type { PlayGameSound } from "./useGameAudio";
 import { Card7Motion } from "./Card7Motion";
+import { useCard7Motion } from "./useCard7Motion";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, FlagTriangleRight, Heart, Shield } from "lucide-react";
 import type { Hub, HubOption } from "../../../shared/hubTypes";
@@ -67,16 +68,9 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
 }) {
   const { players, decision, options, phase } = view;
   const sequence = hub.gameNumber + "-" + view.version;
-  const [presented, setPresented] = useState("");
-  const ending = phase !== "playing" && view.motion?.moves.length && presented !== sequence;
-  const celebration = view.motion?.moves.some(move => move.kind === "seven");
+  const motion = useCard7Motion(sequence, view.motion);
+  const ending = motion.batches.length > 0;
   const at = view.motion?.at;
-  useEffect(() => {
-    if (!ending || !at) return;
-    const age = (online ? serverNow() : Date.now()) - at;
-    const timer = setTimeout(() => setPresented(sequence), age > 4000 ? 0 : celebration ? 2050 : 1400);
-    return () => clearTimeout(timer);
-  }, [at, celebration, ending, online, sequence]);
   const actor = decision && players[decision.seat];
   const paused = !!hub.hostPause || !!hub.manualPause || !connected;
   const mine = !!actor && actor.id === playerId && !paused;
@@ -87,7 +81,6 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const host = playerId === hub.hostId;
   const pending = decision?.targetCard;
   const sounded = useRef("");
-  const [expired, expire] = useState("");
   useEffect(() => {
     if (!at) return;
     const age = (online ? serverNow() : Date.now()) - at;
@@ -96,12 +89,12 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
       sounded.current = sequence;
       playSound("deal");
     }
-    const timer = setTimeout(() => expire(sequence), Math.max(0, 1700 - age));
-    return () => clearTimeout(timer);
   }, [at, online, sequence, playSound, view.motion]);
-  const recent = expired !== sequence && view.motion?.moves.find(m => m.card.kind !== "number" &&
-    ["draw","reveal","assign","save"].includes(m.kind));
-  const effect = pending ?? view.effects.at(-1)?.card ?? (recent && recent.card);
+  const effects = new Set(motion.batches.flatMap(batch => batch.moves
+    .filter(move => move.kind !== "discard").map(move => explanation(move.card))));
+  const current = pending ?? view.effects.at(-1)?.card;
+  if (current) effects.add(explanation(current));
+  effects.delete(undefined);
   const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
     actor ? name(actor.id) + " joue" : "";
   const [now, tick] = useState(() => performance.now());
@@ -199,9 +192,11 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           <div>Défausse{view.discard ?
             <Face card={view.discard} /> : <span className="c7-card c7-empty" />}</div>
         </div>
-        {effect && <aside className="c7-effect" role="status">{explanation(effect)}</aside>}
-        {view.motion && <Card7Motion sequence={sequence} {...view.motion} online={online} name={name}
-          face={card => <Face card={card} />} />}
+        <Card7Motion {...motion} online={online} name={name} face={card => <Face card={card} />}>
+          {effects.size > 0 && <aside className="c7-effect" role="status">
+            {Array.from(effects, text => <div key={text}>{text}</div>)}
+          </aside>}
+        </Card7Motion>
         <div className="c7-actions">
           {mine && !pending ? <button className="c7-stop" disabled={actor.drawn === false} onClick={() => send("stop")}>Stop</button> : <span role="status">{status}</span>}
           {decision && !hub.hostPause && <Timer deadline={decision.deadline} online={online} />}

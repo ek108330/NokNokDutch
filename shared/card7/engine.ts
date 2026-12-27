@@ -26,6 +26,7 @@ type Decision = { seat: number; deadline: number; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
 type Settings = { goal: 100 | 200 | 300; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
+  panelUntil?: number;
   motion?: { at: number; moves: Move[] };
   settings: Settings;
   players: Player[];
@@ -75,12 +76,32 @@ export function targets(game: Game) {
   return decision?.targetCard ? eligible(game, decision.seat, decision.targetCard).map(player => player.id) : [];
 }
 
+export const panelMs = 3000;
+export const staggerMs = 570;
+export const fadeMs = 120;
+export const panelWindow = panelMs + staggerMs + 2 * fadeMs;
+
+export function showsPanel(move: Move) {
+  return move.kind === "out" || move.kind === "seven" ||
+    (move.kind !== "discard" && move.card.kind !== "number");
+}
+
+export function botDelay(game: Game, now: number) {
+  return Math.max(1100, (game.panelUntil ?? 0) - now);
+}
+
+function recordMove(game: Game, event: Move) {
+  if (!game.motion) return;
+  game.motion.moves.push(event);
+  if (showsPanel(event)) game.panelUntil = game.motion.at + panelWindow;
+}
+
 function move(game: Game, kind: Move["kind"], seat: number, card: Card) {
-  game.motion?.moves.push({ kind, player: game.players[seat].id, card });
+  recordMove(game, { kind, player: game.players[seat].id, card });
 }
 
 function assign(game: Game, card: Card, seat: number, source: number) {
-  game.motion?.moves.push({ kind: "assign", player: game.players[seat].id, source: game.players[source].id, card });
+  recordMove(game, { kind: "assign", player: game.players[seat].id, source: game.players[source].id, card });
   if (card.kind === "last" || card.kind === "four") {
     move(game, "discard", seat, card);
     game.discard.push(card);

@@ -184,7 +184,7 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
             cards: i ? [number(12)] : [1,2,3,4,5,6].map(value => number(value)),
           }));
           saved.card7 = { settings: { goal: 100, seconds: 45 }, players, first: 0, next: 1, version: 5,
-            history: [], phase: "playing", winners: [], roundWinners: [], stock: [draw ? number(draw,20) : { kind: "four", id: 21 }], discard: [], stack: [],
+            history: [], phase: "playing", winners: [], roundWinners: [], stock: draw ? [number(draw,20)] : [number(12,22), { kind: "four", id: 21 }], discard: [], stack: [],
             decision: { seat: 0, deadline: Date.now()+45000 } };
           store.put(saved, "current");
         };
@@ -199,12 +199,28 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         await expect(page.locator(".c7-piles .c7-empty")).toBeVisible();
         await page.waitForTimeout(600);
         await page.screenshot({path: info.outputPath("effet.png"), scale:"css"});
+        await page.locator(".c7-seat:enabled").click();
+        await click("Stop");
+        await page.waitForTimeout(3000);
+        await expect(page.locator(".c7-effect")).toContainText("Quatre à la suite");
+        await expect(page.locator('[data-move="out"] .c7-callout')).toHaveCSS("opacity", "1");
+        await page.screenshot({path: info.outputPath("cascade.png"), scale:"css"});
+        await expect(page.locator(".round-results")).toBeVisible();
         continue;
       }
       const effect = page.locator(".c7-callout");
       await expect(effect).toContainText(draw === 7 ? "Sept d’or" : "Doublon");
       if (draw === 6) await expect(page.locator('.c7-hand [data-elimination]')).toHaveAttribute("data-card", "20");
-      await page.waitForTimeout(draw === 6 ? 750 : 425);
+      await effect.evaluate(async element => {
+        const animation = element.getAnimations()[0];
+        await animation.ready;
+        const timing = animation.effect!.getTiming();
+        const frames = (animation.effect as KeyframeEffect).getKeyframes();
+        if (Number(timing.duration) * (frames[2].computedOffset - frames[1].computedOffset) < 2999.99)
+          throw new Error("Panneau visible moins de trois secondes");
+      });
+      await page.waitForTimeout(3050);
+      await expect(effect).toHaveCSS("opacity", "1");
       await page.screenshot({ path: info.outputPath(draw === 7 ? "sept.png" : "doublon.png"), scale: "css" });
       await expect(page.locator(".round-results")).toBeVisible();
       const duplicate = page.locator(".result-hand [data-elimination]");

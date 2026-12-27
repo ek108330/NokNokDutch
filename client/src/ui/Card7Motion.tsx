@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Move } from "../../../shared/card7/engine";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { fadeMs, panelMs, panelWindow, showsPanel, staggerMs, type Move } from "../../../shared/card7/engine";
+import type { useCard7Motion } from "./useCard7Motion";
 import { serverNow } from "../network/serverClock";
 
 const labels = { seven: "Sept d’or ! +15", save: "Seconde chance", out: "Doublon · Éliminé",
@@ -19,29 +20,24 @@ type Props = {
   face: (card: Move["card"]) => ReactNode;
 };
 
-// Keep recent flights alive when the following player acts immediately.
-export function Card7Motion({ sequence, ...props }: Props & { sequence: string }) {
-  const [batches, setBatches] = useState([{ sequence, at: props.at, moves: props.moves }]);
-  if (batches.at(-1)?.sequence !== sequence) {
-    const recent = batches.filter(batch => batch.moves.length && props.at - batch.at < 2100);
-    setBatches([...recent.slice(-6), { sequence, at: props.at, moves: props.moves }]);
-  }
+export function Card7Motion({ batches, children, ...props }: Omit<Props, "moves" | "at"> &
+  ReturnType<typeof useCard7Motion> & { children: ReactNode }) {
   return <div className="c7-motion" aria-live="polite">
-    {batches.map(batch => batch.moves.length > 0 && <MotionBatch key={batch.sequence} {...props} {...batch} />)}
+    {batches.map(batch => <MotionBatch key={batch.sequence} {...props} {...batch} />)}
+    {children}
   </div>;
 }
 
-function MotionBatch(props: Props) {
+function MotionBatch(props: Props & { sequence: string; finish: (id: string) => void }) {
   const layer = useRef<HTMLDivElement>(null);
-  const [{ moves, at, online }] = useState(props);
-  const [done, finish] = useState(false);
+  const { moves, at, online, sequence, finish } = props;
   useLayoutEffect(() => {
     const root = layer.current;
     const table = root?.closest(".c7-table");
     if (!root || !table) return;
     if ((online ? serverNow() : Date.now()) - at > 4000) {
-      root.hidden = true;
-      return;
+      const timer = window.setTimeout(() => finish(sequence), 0);
+      return () => window.clearTimeout(timer);
     }
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const animations: Animation[] = [];
@@ -55,7 +51,7 @@ function MotionBatch(props: Props) {
       const rect = element.getBoundingClientRect();
       return [rect.left + rect.width / 2 - bounds.left, rect.top + rect.height / 2 - bounds.top];
     };
-    const step = Math.min(145, 570 / Math.max(1, moves.length - 1));
+    const step = Math.min(145, staggerMs / Math.max(1, moves.length - 1));
     moves.forEach(({ player, card, kind, source }, index) => {
       const item = root.children[index];
       const seat = seats.find(node => node.dataset.player === player);
@@ -63,8 +59,11 @@ function MotionBatch(props: Props) {
       const delay = index * step;
       const label = item.querySelector(".c7-callout");
       if (label) {
-        const duration = kind === "seven" ? 1500 : 900;
-        play(label, [{ opacity: 0 }, { opacity: 1, offset: .16 }, { opacity: 1, offset: .85 }, { opacity: 0 }], delay, duration);
+        const duration = panelMs + 2 * fadeMs;
+        animations.push(label.animate([
+          { opacity: 0 }, { opacity: 1, offset: fadeMs / duration },
+          { opacity: 1, offset: 1 - fadeMs / duration }, { opacity: 0 },
+        ], { delay, duration, easing: "linear", fill: "both" }));
         if (!reduced) {
           play(seat, [{ filter: "brightness(1)" }, { filter: "brightness(1.7)", offset: .3 }, { filter: "brightness(1)" }], delay, 560);
           if (kind === "out") play(seat, [0,-5,4,-3,2,0].map(x => ({ transform: "translateX(" + x + "px)" })), delay, 430);
@@ -95,10 +94,9 @@ function MotionBatch(props: Props) {
       ], delay, 530);
       if (destination && to === destination) play(destination, [{ opacity: 0 }, { opacity: 1 }], delay + 330, 150);
     });
-    const timer = window.setTimeout(() => finish(true), 2100);
+    const timer = window.setTimeout(() => finish(sequence), moves.some(showsPanel) ? panelWindow : 1400);
     return () => { window.clearTimeout(timer); animations.forEach(animation => animation.cancel()); };
-  }, [moves, at, online]);
-  if (done) return null;
+  }, [moves, at, online, sequence, finish]);
   return <div ref={layer} className="c7-batch">
     {moves.map((move, i) => {
       const text = message(move);
