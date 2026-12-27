@@ -9,6 +9,8 @@ type Player = {
   status: "active" | "stopped" | "out" | "left";
   stats: ReturnType<typeof counters>;
   cards: Card[];
+  // Display only. The actual duplicate stays in the discard pile.
+  eliminationCard?: Extract<Card, { kind: "number" }>;
   voluntary?: boolean;
   drawn?: boolean;
   total: number;
@@ -134,6 +136,7 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
       game.discard.push(duplicate, card, chance);
     } else {
       game.discard.push(card);
+      player.eliminationCard = card;
       move(game, "out", seat, card);
       move(game, "discard", seat, card);
       player.status = "out";
@@ -249,6 +252,7 @@ export function nextRound(game: Game, now: number, random: () => number, arrival
     if (top) game.motion.moves.push({ kind: "discard", player: player.id, card: top });
     game.discard.push(...player.cards);
     player.cards = [];
+    delete player.eliminationCard;
     player.drawn = player.voluntary = false;
     player.stats = counters();
     player.status = "active";

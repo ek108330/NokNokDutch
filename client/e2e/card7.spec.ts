@@ -203,9 +203,16 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
       }
       const effect = page.locator(".c7-callout");
       await expect(effect).toContainText(draw === 7 ? "Sept d’or" : "Doublon");
-      await page.waitForTimeout(425);
+      if (draw === 6) await expect(page.locator('.c7-hand [data-elimination]')).toHaveAttribute("data-card", "20");
+      await page.waitForTimeout(draw === 6 ? 750 : 425);
       await page.screenshot({ path: info.outputPath(draw === 7 ? "sept.png" : "doublon.png"), scale: "css" });
       await expect(page.locator(".round-results")).toBeVisible();
+      const duplicate = page.locator(".result-hand [data-elimination]");
+      if (draw === 6) {
+        await expect(duplicate).toHaveAccessibleName("Carte éliminatoire · 6");
+        await expect(page.locator(".result-hand").filter({has: page.locator("[data-elimination]")}).locator(".result-points")).toHaveText("0");
+        await page.screenshot({path: info.outputPath("elimination.png"), scale:"css"});
+      } else await expect(duplicate).toHaveCount(0);
     }
     await page.screenshot({ path: info.outputPath("rejouer.png"), scale: "css" });
     await click("Nouvelle partie");

@@ -130,7 +130,7 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
   border-radius: 12px;
 }
 .c7-seat[data-active] .c7-card { box-shadow: 0 0 7px #f7bd4c; }
-.c7-seat[data-state="out"] .c7-hand, .c7-seat[data-state="left"] .c7-hand { opacity: .46; filter: grayscale(1); }
+.c7-seat[data-state="out"] .c7-hand .c7-card:not([data-elimination]), .c7-seat[data-state="left"] .c7-hand { opacity: .46; filter: grayscale(1); }
 .c7-seat[data-state="stopped"] .c7-points { background: #0b603b; border-radius: 9px; padding: 1px 5px; }
 .c7-hand { display: flex; max-width: 100%; justify-content: center; gap: 2px; min-height: var(--size); }
 .c7-card {
@@ -155,6 +155,17 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
   top: 6%;
 }
 .c7-card::after { top: auto; bottom: 6%; }
+.c7-card[data-elimination] {
+  background: linear-gradient(150deg, #bc2842, #76162e);
+  color: #fff;
+  border-color: #ffb59d;
+  box-shadow: inset 0 0 0 1px #ffcf95, 0 0 5px #ef425777;
+}
+.c7-card[data-elimination]::before, .c7-card[data-elimination]::after {
+  content: "×";
+  font-size: .48em;
+  color: #ffe5b4;
+}
 .c7-card svg { width: 72%; height: auto; }
 .c7-card .c7-heart { position: absolute; width: 34%; }
 .c7-seat .c7-hand[data-count="5"] { --size: min(7.5cqw, 5cqh, 50px); }

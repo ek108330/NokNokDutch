@@ -215,8 +215,32 @@ test("Card7 diffuse les effets imbriqués dans l’ordre sans confondre protecti
   assert.deepEqual(game.motion?.moves.map(m => m.kind),
     ["assign","discard","draw","save","discard","discard","discard","draw","draw","out","discard"]);
   assert.ok(game.motion?.moves.every(m => m.player === "1"));
+  assert.equal(project(game).players[1].eliminationCard?.value, 5);
   const win = setup([[1,2,3,4,5,6],[9]], [7]);
   act(win,"draw");
   assert.deepEqual(win.motion?.moves.map(m => m.kind), ["draw","seven"]);
   assert.equal(win.history[0][0].bonus, true);
+});
+
+test("Card7 conserve le doublon affiché jusqu’à la manche suivante sans le compter dans la main", () => {
+  const game = setup([[6], [3]], [6, 8]);
+  const duplicate = game.stock.at(-1);
+  act(game, "draw");
+  assert.deepEqual(project(game).players[0].eliminationCard, duplicate);
+  assert.equal(game.players[0].cards.length, 1);
+  act(game, "draw");
+  act(game, "stop");
+  const results = project(game);
+  assert.deepEqual(results.players[0].eliminationCard, duplicate);
+  assert.equal(results.results?.[0].points, 0);
+  conserved(game);
+  assert.ok(nextRound(game, 0, random));
+  assert.equal(project(game).players[0].eliminationCard, undefined);
+  conserved(game);
+
+  const protectedGame = setup([[6, "chance"], [3]], [6]);
+  act(protectedGame, "draw");
+  assert.equal(project(protectedGame).players[0].eliminationCard, undefined);
+  assert.equal(protectedGame.players[0].status, "active");
+  conserved(protectedGame);
 });

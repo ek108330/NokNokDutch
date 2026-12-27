@@ -18,14 +18,22 @@ import type { Card7View, Choice } from "../../../shared/card7/view";
 import { serverNow } from "../network/serverClock";
 import PlayerAvatar from "./PlayerAvatar";
 
-function Face({ card }: { card?: Card }) {
+function Face({ card, elimination }: { card?: Card; elimination?: boolean }) {
   if (!card) return <span className="c7-card" data-kind="back"><b>7</b></span>;
   const label = card.kind === "number" ? String(card.value) : card.kind === "minus" ? "−" + card.value :
     { half: "÷2", chance: "Seconde chance", last: "Dernière", four: "×4" }[card.kind];
-  return <span className="c7-card" role="img" data-card={card.id} aria-label={label} data-kind={card.kind}>
+  return <span className="c7-card" role="img" data-card={card.id} data-elimination={elimination}
+    aria-label={elimination ? "Carte éliminatoire · " + label : label} data-kind={card.kind}>
     {card.kind === "chance" ? <><Shield /><Heart className="c7-heart" fill="currentColor" /></> :
       card.kind === "last" ? <FlagTriangleRight /> : label}
   </span>;
+}
+
+function HandCards({ player }: { player: Card7View["players"][number] }) {
+  return <>
+    {player.cards.map(card => <Face key={card.id} card={card} />)}
+    {player.eliminationCard && <Face card={player.eliminationCard} elimination />}
+  </>;
 }
 
 const positions = [[], [], [0, 3], [0, 2, 4], [0, 1, 3, 5], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5]];
@@ -133,7 +141,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
       renderHand(id: string) {
         const seat = players.find(p => p.id === id);
         return <>
-          {seat?.cards.map(card => <Face key={card.id} card={card} />)}
+          {seat && <HandCards player={seat} />}
           {rows.find(row => row.id === id)?.bonus && <small>+15</small>}
           {seat?.status === "out" && <small>Éliminé</small>}
         </>;
@@ -163,6 +171,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           const emoji = visible.get(player.id);
           const position = positions[players.length][(index - self + players.length) % players.length];
           const target = mine && options.includes(player.id);
+          const count = player.cards.length + Number(!!player.eliminationCard);
           const eliminated = player.status === "out" || player.status === "left";
           return <button key={player.id} type="button" className="c7-seat" data-player={player.id} data-seat={position}
             data-state={player.status} data-active={actor === player || undefined}
@@ -177,8 +186,8 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             <PlayerAvatar id={info?.accountId ?? player.id} name={name(player.id)} accountId={info?.accountId}
               initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
             <span className="c7-name"><b>{name(player.id)}</b> · <strong>{player.total} pts</strong></span>
-            <span className="c7-hand" data-count={Math.min(7, player.cards.length)} data-full={player.cards.length > 7 || undefined}>
-              {player.cards.map(card => <Face key={card.id} card={card} />)}
+            <span className="c7-hand" data-count={Math.min(7, count)} data-full={count > 7 || undefined}>
+              <HandCards player={player} />
             </span>
             <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "Éliminé" :
               (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards).points + " pts"}</span>
