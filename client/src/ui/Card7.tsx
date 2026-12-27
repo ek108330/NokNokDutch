@@ -1,9 +1,18 @@
+import { TableToolbar, TablePause } from "./TableToolbar";
+import RoundResults from "./RoundResults";
+import LobbyChat from "./LobbyChat";
+import { HubInvitePanel, type FriendDirectory } from "./FriendsPanel";
+import type { HubManagementOptions } from "./HubManagement";
+import type { useHubPeers } from "../network/useHubPeers";
+import { useTableEmojis } from "../network/useTableEmojis";
+import { emojis } from "../../../shared/hubSocial.json";
+import { durations, goals } from "../../../shared/card7/view";
 import RatingBadge from "./RatingBadge";
 import type { PlayGameSound } from "./useGameAudio";
 import { Card7Motion } from "./Card7Motion";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, FlagTriangleRight, Heart, Shield } from "lucide-react";
-import type { Hub } from "../../../shared/hubTypes";
+import type { Hub, HubOption } from "../../../shared/hubTypes";
 import { type Card, deck, score } from "../../../shared/card7/deck";
 import type { Card7View, Choice } from "../../../shared/card7/view";
 import { serverNow } from "../network/serverClock";
@@ -31,17 +40,6 @@ function Timer({ deadline, online }: { deadline: number; online: boolean }) {
   return <strong className="c7-clock">{seconds} s</strong>;
 }
 
-function NextRound({ at, host, next }: { at?: number; host: boolean; next: () => void }) {
-  const [now, tick] = useState(serverNow);
-  const wait = host ? 0 : Math.max(0, Math.ceil(((at ?? Infinity) - now) / 1000));
-  useEffect(() => {
-    if (!wait) return;
-    const timer = setTimeout(() => tick(serverNow()), 500);
-    return () => clearTimeout(timer);
-  }, [wait, now]);
-  return <button disabled={!!wait} onClick={next}>Manche suivante{wait ? " · " + wait + " s" : ""}</button>;
-}
-
 function explanation(card: Card) {
   switch (card.kind) {
     case "four": return "Quatre à la suite · La cible pioche 4 fois";
@@ -52,7 +50,10 @@ function explanation(card: Card) {
   }
 }
 
-export function Card7Table({ playSound, hub, view, playerId, settings, send, online = true, quit }: {
+export function Card7Table({ playSound, hub, view, playerId = "", settings, send, online = true, quit,
+  connected = true, peers, management, onTogglePause, onToggleOption, friendDirectory }: {
+  peers?: ReturnType<typeof useHubPeers>; connected?: boolean; management?: HubManagementOptions;
+  onTogglePause?: () => void; onToggleOption: (option: HubOption) => void; friendDirectory?: FriendDirectory;
   playSound: PlayGameSound; hub: Hub; view: Card7View; playerId?: string; settings: ReactNode;
   send: (choice: Choice) => void; online?: boolean; quit: () => void;
 }) {
@@ -69,7 +70,8 @@ export function Card7Table({ playSound, hub, view, playerId, settings, send, onl
     return () => clearTimeout(timer);
   }, [at, celebration, ending, online, sequence]);
   const actor = decision && players[decision.seat];
-  const mine = !!actor && actor.id === playerId && !hub.hostPause;
+  const paused = !!hub.hostPause || !!hub.manualPause || !connected;
+  const mine = !!actor && actor.id === playerId && !paused;
   const indexOfSelf = players.findIndex(player => player.id === playerId);
   const self = Math.max(0, indexOfSelf);
   const member = (id: string) => hub.players.find(player => player.id === id);
@@ -94,12 +96,71 @@ export function Card7Table({ playSound, hub, view, playerId, settings, send, onl
   const effect = pending ?? view.effects.at(-1)?.card ?? (recent && recent.card);
   const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
     actor ? name(actor.id) + " joue" : "";
-  return <main className="c7-screen">
+  const [now, tick] = useState(() => performance.now());
+  useEffect(() => {
+    const timer = setInterval(() => tick(performance.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+  const guideId = useId();
+  const [guideRound, setGuideRound] = useState<number>();
+  const guide = guideRound === view.round;
+  const enabled = online && !paused && phase === "playing";
+  const { choose, receive, visible } = useTableEmojis({
+    playerId, hostId: hub.hostId, roundNumber: view.round, clockVersion: hub.clockVersion,
+    members: hub.players, enabled, now, send: peers?.send ?? (() => false), onShow: () => playSound("emoji"),
+  });
+  useEffect(() => peers?.subscribe((sender, data) => {
+    if (data && typeof data === "object" && "type" in data) receive(sender, data);
+  }), [peers, receive]);
+  const chat = online && <LobbyChat hubId={hub.id} connected={connected} playerId={playerId} players={hub.players} />;
+  const invitations = friendDirectory && indexOfSelf >= 0 &&
+    <HubInvitePanel hubId={hub.id} directory={friendDirectory} members={hub.players} connected={connected} />;
+  if (phase !== "playing" && !ending) {
+    const remaining = Math.max(0, (view.nextAt ?? 0) - serverNow());
+    const canEdit = host && !paused && !view.saving;
+    const canStart = !paused && !view.saving && !hub.seatingFriends && hub.players.length >= 2 &&
+      hub.players.every(p => !p.waitingForBot && (p.connected || p.isBot));
+    const showStart = phase === "results" && (host || (indexOfSelf >= 0 && !remaining));
+    const rows = phase === "abandoned" ? [] : view.results ?? [];
+    const result = {
+      highestFirst: true, endThreshold: hub.endThreshold, departed: [],
+      winnerIds: view.roundWinners, gameWinnerIds: view.winners,
+      players: rows.map(row => ({
+        id: row.id, pseudo: name(row.id), totalScore: row.total, roundScore: row.points, penaltyPoints: 0,
+        isBot: member(row.id)?.isBot,
+        previousRank: view.round > 1 ? 1 + rows.filter(r => r.total-r.points > row.total-row.points).length : undefined,
+      })),
+      renderHand(id: string) {
+        const seat = players.find(p => p.id === id);
+        return <>
+          {seat?.cards.map(card => <Face key={card.id} card={card} />)}
+          {rows.find(row => row.id === id)?.bonus && <small>+15</small>}
+          {seat?.status === "out" && <small>Éliminé</small>}
+        </>;
+      },
+    };
+    return <RoundResults key={sequence} optionRules={{ card7: true, rankingLocked: !hub.tracked }} gameUiVersion={2} playerId={playerId} result={result}
+      members={new Map(hub.players.map(p => [p.id,p]))} settings={<>{invitations}{settings}</>} chat={chat}
+      management={canEdit ? management : undefined} roundNumber={view.round} isHost={host}
+      isUnranked={hub.isUnranked} remaining={remaining} waitingForNextRound={indexOfSelf < 0}
+      ratingDeltas={!hub.isUnranked && hub.roundRating?.number === view.round ? Object.fromEntries(
+        Object.entries(hub.roundRating.deltas).filter(([id]) => (member(id)?.ratingAt ?? 0) <= serverNow())) : undefined}
+      waitingNotice={phase === "abandoned" ? <p>Partie interrompue</p> : view.saving && <p role="status">Enregistrement…</p>}
+      variants={durations.map(key => ({ key, label: key + " s", active: hub.seconds === key }))}
+      proposals={view.proposals} proposalPlayerName={name} canEditVariants={canEdit}
+      toggleVariant={seconds => send({ seconds })} proposeVariant={online && !paused ? seconds => send({ seconds }) : undefined}
+      options={{ ...hub, ...hub.nextOptions }} hostHasAccount={!!member(hub.hostId)?.accountId}
+      onToggleOption={canEdit ? onToggleOption : undefined} thresholds={goals}
+      canStartNext={showStart && canStart} showStartNext={showStart} startNext={() => send("next")}
+      onLeave={quit} soloContinuation={false} gameFinished={phase === "finished"} canRestart={canEdit && canStart}
+      onRestart={threshold => send({ replay: goals.find(goal => goal === threshold) ?? 100 })} />;
+  }
+  const resume = hub.manualPause?.resumeAt;
+  return <main className="game-screen table-screen c7-screen">
     <section className="c7-table" aria-label="Table Card7">
-      <div className="c7-gear">{settings}</div>
-      {phase === "playing" || ending ? <>
         {players.map((player, index) => {
           const info = member(player.id);
+          const emoji = visible.get(player.id);
           const position = positions[players.length][(index - self + players.length) % players.length];
           const target = mine && options.includes(player.id);
           const eliminated = player.status === "out" || player.status === "left";
@@ -107,6 +168,8 @@ export function Card7Table({ playSound, hub, view, playerId, settings, send, onl
             data-state={player.status} data-active={actor === player || undefined}
             aria-label={target ? "Cibler " + name(player.id) : undefined}
             disabled={!target} onClick={() => send({ targetId: player.id })}>
+            {enabled && emoji && <span className="table-emoji" role="status" key={emoji.until}
+              aria-label={name(player.id) + " · " + emojis[emoji.emoji].label}>{emojis[emoji.emoji].symbol}</span>}
             {info?.rating !== undefined && <RatingBadge className="c7-rn" rating={info.rating} ratingAt={info.ratingAt} showLabel />}
             {view.effects.filter(e => e.player === player.id).map(e =>
               <span className="c7-effect-card" key={e.card.id}><Face card={e.card} /></span>)}
@@ -135,26 +198,18 @@ export function Card7Table({ playSound, hub, view, playerId, settings, send, onl
           {decision && !hub.hostPause && <Timer deadline={decision.deadline} online={online} />}
           {mine && !pending && <button className="c7-draw" onClick={() => send("draw")}>Piocher</button>}
         </div>
-      </> : <div className="c7-results">
-        <h1>{phase === "results" ? "Manche " + view.round : phase === "finished" ? "Partie terminée" : "Partie interrompue"}</h1>
-        {phase !== "abandoned" && <>
-          <p>{(view.winners.length ? view.winners : view.roundWinners).map(name).join(" · ") || "Aucun vainqueur"}</p>
-          <table><thead><tr><th>Joueur</th><th>Manche</th><th>Total</th>{online && hub.tracked && !hub.isUnranked && <th>Δ RN</th>}</tr></thead>
-            <tbody>{view.results?.slice().sort((a,b) => b.total - a.total).map(row =>
-              <tr key={row.id}><td>{name(row.id)}</td><td>+{row.points}{row.bonus && <small> (+15)</small>}</td><td>{row.total}</td>
-                {online && hub.tracked && !hub.isUnranked && <td>{(member(row.id)?.ratingAt ?? 0) > serverNow() ? <RatingBadge ratingAt={member(row.id)?.ratingAt} rating={member(row.id)?.rating ?? 50}/> : view.saving ? "…" : hub.roundRating?.deltas[row.id]?.toFixed(2) ?? "—"}</td>}</tr>)}</tbody>
-          </table>
-        </>}
-        <footer>
-          <button className="c7-stop" onClick={quit}>Quitter</button>
-          {view.saving ? <p role="status">Enregistrement…</p> : phase === "results" &&
-            <NextRound at={view.nextAt} host={host} next={() => send("next")} />}
-          {phase === "finished" && !view.saving && (hub.players.length < 2 ? <p>Il faut deux joueurs pour rejouer.</p> :
-            host ? <button disabled={hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))}
-              onClick={() => send("replay")}>Rejouer</button> : <p>L’hôte peut relancer la partie.</p>)}
-        </footer>
-      </div>}
+        {guide && !paused && <aside id={guideId} className="c7-guide">
+          <button onClick={() => setGuideRound(undefined)}>Fermer</button>
+          {faces.filter(c => c.kind !== "number" && (c.kind !== "minus" || c.value === 2)).map(card =>
+            <p key={card.id}><Face card={card}/>{explanation(card)}</p>)}
+        </aside>}
     </section>
+    {(hub.manualPause || hub.hostPause) && <TablePause settings={settings} chat={chat}
+      pauseRemaining={resume === undefined ? null : Math.max(0, resume - serverNow())} />}
+    <TableToolbar left={<div className="active-variants"><span>{hub.seconds} s</span></div>}
+      settings={settings} invitations={invitations} emojisEnabled={enabled} chooseEmoji={online ? choose : undefined}
+      guideVisible={guide && !paused} cardGuideId={guideId} toggleCardGuide={() => setGuideRound(guide ? undefined : view.round)}
+      paused={paused} manualPause={!!hub.manualPause || !!hub.hostPause} modern resuming={resume !== undefined} onTogglePause={hub.hostPause ? undefined : onTogglePause} />
   </main>;
 }
 

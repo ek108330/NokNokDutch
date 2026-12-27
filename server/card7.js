@@ -1,4 +1,5 @@
-const { createCard7, project, automatic, choose } = require("../shared/card7/view.ts");
+const { applyNextOptions } = require("./hubManager");
+const { createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
 const { leave, nextRound } = require("../shared/card7/engine.ts");
 
 function card7Tables(getHub, broadcast, save, replaceBots) {
@@ -72,7 +73,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     persist(hub, entry, now);
     if (game.phase === "results") entry.nextAt ??= now + 30000;
     else delete entry.nextAt;
-    hub.card7 = { ...project(game, entry.nextAt), saving: !!entry.pending };
+    hub.card7 = { ...project(game, entry.nextAt), proposals: entry.proposals, saving: !!entry.pending };
     if (game.phase !== "playing" && hub.players.some(p => p.waitingForBot)) void replaceBots(hub);
     hub.gameFinished = game.phase === "finished" || game.phase === "abandoned";
     if (game.phase === "playing") delete hub.resultsRound;
@@ -96,7 +97,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
   function begin(hub) {
     const game = createCard7(hub, Date.now());
     const accounts = new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.id, p.accountId]));
-    games.set(hub, { game, number: hub.gameNumber, accounts, ratings: ratings(hub), started: Date.now() });
+    games.set(hub, { game, proposals: [], number: hub.gameNumber, accounts, ratings: ratings(hub), started: Date.now() });
     hub.authoritative = true;
     hub.gameStarted = true;
     hub.gameUiVersion = 2;
@@ -110,9 +111,26 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     if (!entry || hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
         (request.choice === "next" && !player.isHost && !(Date.now() >= entry.nextAt))) return;
-    if (request.choice === "replay") {
-      if (!player.isHost || entry.pending || entry.game.phase !== "finished" || hub.players.length < 2 ||
+    const choice = request.choice;
+    if (durations.includes(choice?.seconds)) {
+      if (!["results", "finished"].includes(entry.game.phase)) return;
+      if (player.isHost) {
+        hub.seconds = choice.seconds;
+        entry.proposals = [];
+      } else {
+        const previous = entry.proposals.find(p => p.playerId === player.id);
+        entry.proposals = entry.proposals.filter(p => p.playerId !== player.id);
+        if (previous?.variant !== choice.seconds && choice.seconds !== hub.seconds)
+          entry.proposals.push({ playerId: player.id, variant: choice.seconds });
+      }
+      broadcast();
+      return;
+    }
+    if (choice === "replay" || goals.includes(choice?.replay)) {
+      if (!player.isHost || entry.pending || hub.seatingFriends || entry.game.phase !== "finished" || hub.players.length < 2 ||
           hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
+      if (choice !== "replay") hub.endThreshold = choice.replay;
+      applyNextOptions(hub);
       drop(hub);
       hub.gameNumber++;
       hub.clockVersion++;
@@ -123,10 +141,14 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
       return;
     }
     if (request.choice === "next") {
-      if (entry.pending || hub.players.some(p => p.waitingForBot)) return;
+      if (entry.pending || hub.seatingFriends || entry.game.phase !== "results" ||
+          hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
       const arrivals = hub.players.filter(p => !entry.game.players.some(seat => seat.id === p.id && seat.status !== "left"));
       const now = Date.now();
+      entry.game.settings.seconds = hub.seconds ?? 30;
       if (!nextRound(entry.game, now, Math.random, arrivals.map(p => p.id))) return;
+      entry.proposals = [];
+      applyNextOptions(hub);
       entry.started = now;
       entry.ratings = ratings(hub);
       for (const p of arrivals) if (p.accountId && !p.isBot) entry.accounts.set(p.id, p.accountId);

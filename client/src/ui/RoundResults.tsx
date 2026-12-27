@@ -8,7 +8,7 @@ import { usePersonalTheme } from "../config/personalTheme";
 import { anonymousThemeName } from "../game/anonymousProfiles";
 import type { AnonymousProfiles } from "../game/gameTypes";
 import { rankPlayers, type RoundResultView } from "../game/hands";
-import { VARIANT_LABELS, type GameVariants } from "../game/variants";
+
 import PlayingCard from "./PlayingCard";
 import PerimeterClock from "./PerimeterClock";
 import HubManagement, { InterruptConfirmation, type HubManagementOptions } from "./HubManagement";
@@ -19,8 +19,20 @@ import HubOptionTiles from "./HubOptionTiles";
 import { RoundRewards } from "./RewardBadge";
 import { TournamentMedal } from "./TournamentTiles";
 
-type Props = {
-  result: RoundResultView;
+type ScoreRow = RoundResultView["players"][number];
+type ScoreSheet = Pick<RoundResultView, "winnerIds" | "gameWinnerIds" | "endThreshold" | "departed"> &
+  Partial<Pick<RoundResultView, "dutchAnnouncerId" | "dutchPenalty">> & {
+    players: (Omit<ScoreRow, "cards"> & { cards?: ScoreRow["cards"] })[];
+    highestFirst?: boolean;
+    renderHand?: (id: string) => ReactNode;
+  };
+
+type Props<Key extends string | number = string> = {
+  result: ScoreSheet;
+  variants: { key: Key; label: string; active: boolean }[];
+  proposals?: { variant: Key; playerId: string }[];
+  thresholds?: readonly number[];
+  optionRules?: { card7?: boolean; rankingLocked?: boolean };
   members: ReadonlyMap<string, HubPlayer>;
   management?: HubManagementOptions;
   settings: ReactNode;
@@ -46,8 +58,8 @@ type Props = {
   playerId: string;
   gameUiVersion?: 2;
   proposalPlayerName: (id: string) => string;
-  proposeVariant?: (variant: keyof GameVariants) => void;
-  toggleVariant: (key: keyof GameVariants) => void;
+  proposeVariant?: (variant: Key) => void;
+  toggleVariant: (key: Key) => void;
   startNext: () => void;
   onRestart: (endThreshold: Hub["endThreshold"]) => void;
   onInterrupt?: () => void;
@@ -55,7 +67,6 @@ type Props = {
   canRestart: boolean;
 };
 
-const variantKeys = Object.keys(VARIANT_LABELS) as Array<keyof GameVariants>;
 const signedScore = new Intl.NumberFormat("fr", { signDisplay: "always" });
 
 export function ResultHands({ result, members, showHeading, viewerId }: Pick<Props, "result"> & Partial<Pick<Props, "members">> & { showHeading?: boolean; viewerId?: string }) {
@@ -83,9 +94,9 @@ export function ResultHands({ result, members, showHeading, viewerId }: Pick<Pro
                 <>{roundScore - penaltyPoints} <span className="result-penalty">+{penaltyPoints}</span></>
               ) : roundScore}</span>
             </div>
-            {cards.length ? (
+            {result.renderHand || cards?.length ? (
               <div className="result-cards">
-                {cards.map((face, index) => <PlayingCard key={index} face={face} index={index} />)}
+                {result.renderHand ? result.renderHand(id) : cards?.map((face, index) => <PlayingCard key={index} face={face} index={index} />)}
               </div>
             ) : <p>Aucune carte</p>}
           </section>
@@ -95,7 +106,7 @@ export function ResultHands({ result, members, showHeading, viewerId }: Pick<Pro
   );
 }
 
-function PlayerBadges({ id, result, ranking }: { id: string; result: RoundResultView; ranking?: boolean }) {
+function PlayerBadges({ id, result, ranking }: { id: string; result: ScoreSheet; ranking?: boolean }) {
   const gameWinner = ranking && result.gameWinnerIds.includes(id);
   const won = gameWinner || result.winnerIds.includes(id);
   const winLabel = gameWinner ? "Partie remportée" : "Manche remportée";
@@ -137,7 +148,7 @@ function Ranking({ result, ratingDeltas, members, anonymousProfiles }: Pick<Prop
         </tr>
       </thead>
       <tbody>
-        {rankPlayers(result.players).map(({ rank, player: { id, pseudo, totalScore, roundScore, previousRank, isBot } }) => {
+        {rankPlayers(result.players, result.highestFirst).map(({ rank, player: { id, pseudo, totalScore, roundScore, previousRank, isBot } }) => {
           const member = members.get(id);
           const hideRating = !anonymousProfiles && (isBot || member?.isBot);
           const fictive = anonymousProfiles?.[id]?.rating;
@@ -158,13 +169,14 @@ function Ranking({ result, ratingDeltas, members, anonymousProfiles }: Pick<Prop
   );
 }
 
-export default function RoundResults({
+export default function RoundResults<Key extends string | number>({
+  variants, proposals = [], thresholds, optionRules,
   result, members, management, settings, chat, rewards, roundNumber, ratingDeltas, isUnranked, anonymousProfiles, remaining, waitingForNextRound, isHost, canEditVariants,
   options, hostHasAccount, onToggleOption, canStartNext, showStartNext, waitingNotice, countdown,
   playerId, gameUiVersion, proposalPlayerName,
   proposeVariant, toggleVariant, startNext,
   onRestart, onInterrupt, onLeave, soloContinuation, canRestart, gameFinished,
-}: Props) {
+}: Props<Key>) {
   const interruptDialog = useRef<HTMLDialogElement>(null);
   const managementDialog = useRef<HTMLDialogElement>(null);
   const theme = usePersonalTheme();
@@ -175,7 +187,6 @@ export default function RoundResults({
   const [nextEndThreshold, setNextEndThreshold] = useState(result.endThreshold);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
-  const proposals = result.variantProposals ?? [];
   const isFinal = result.gameWinnerIds.length > 0;
   const leave = (isHost || soloContinuation) && onLeave;
   const variantsDisabled = isHost ? !canEditVariants : !proposeVariant;
@@ -222,8 +233,7 @@ export default function RoundResults({
               <fieldset className="result-variants"
                 aria-label={isFinal ? "Variantes de la prochaine partie" : "Variantes de la prochaine manche"}>
                 <div className="result-variant-tiles">
-                  {variantKeys.map((key) => {
-                    const active = result.nextVariants[key];
+                  {variants.map(({ key, label, active }) => {
                     const proposed = proposals.filter(({ variant }) => variant === key);
                     const ownProposal = proposed.some((proposal) => proposal.playerId === playerId);
                     const otherProposals = proposed.filter((proposal) => proposal.playerId !== playerId);
@@ -239,7 +249,7 @@ export default function RoundResults({
                       data-proposed={proposed.length > 0 || undefined} data-own-proposal={ownProposal || undefined}
                       aria-pressed={isHost ? active : ownProposal} aria-description={description} title={description}
                       onClick={() => isHost ? toggleVariant(key) : proposeVariant?.(key)}>
-                      {VARIANT_LABELS[key]}
+                      {label}
                       {otherProposals.length > 0 && <span className="variant-proposal-count" aria-hidden="true">{otherProposals.length}</span>}
                     </button>;
                   })}
@@ -250,7 +260,7 @@ export default function RoundResults({
               {options && <div id={optionsId} hidden={!optionsOpen}>
                 <fieldset className="result-options" disabled={!onToggleOption}
                   aria-label={isFinal ? "Options de la prochaine partie" : "Options de la prochaine manche"}>
-                  <HubOptionTiles options={options} withRanking hostHasAccount={hostHasAccount} onToggle={(option) => onToggleOption?.(option)} />
+                  <HubOptionTiles {...optionRules} options={options} withRanking hostHasAccount={hostHasAccount} onToggle={(option) => onToggleOption?.(option)} />
                 </fieldset>
                 {management && <button className="result-manage-table" type="button" aria-haspopup="dialog" onClick={() => {
                   managementDialog.current?.showModal();
@@ -260,7 +270,7 @@ export default function RoundResults({
             </div>
             {(isHost || showStartNext || soloContinuation) && (
               <div className="result-actions" data-leave={!!leave || undefined}>
-                {isFinal && <EndThresholdSetting label="Seuil de fin" value={nextEndThreshold} onChange={setNextEndThreshold} />}
+                {isFinal && <EndThresholdSetting thresholds={thresholds} label="Seuil de fin" value={nextEndThreshold} onChange={setNextEndThreshold} />}
                 {endButton}
                 {soloContinuation && <p className="result-solo-notice" role="status">
                   Dernier en lice ? Un bot sera ajouté à la manche suivante.

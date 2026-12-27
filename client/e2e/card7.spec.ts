@@ -138,6 +138,12 @@ test("un arrivant Card7 attend la manche suivante et conserve sa place", async (
       if (await choice.isVisible()) await choice.click();
       await host.waitForTimeout(180);
     }
+    await expect(host.locator(".result-variant-tiles button")).toHaveCount(5);
+    await host.getByRole("button", {name:"45 s",exact:true}).click();
+    await expect(guest.getByRole("button", {name:"45 s",exact:true})).toHaveAttribute("data-active","true");
+    await guest.getByLabel("Message du Hub").fill("Bonne manche");
+    await guest.getByRole("button", {name:"Envoyer"}).click();
+    await expect(host.getByRole("log")).toContainText("Bonne manche");
     await next.click();
     await expect(guest.locator(".c7-seat")).toHaveCount(3);
     await expect(guest.getByText("Tu joues à la prochaine manche")).toHaveCount(0);
@@ -199,10 +205,10 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
       await expect(effect).toContainText(draw === 7 ? "Sept d’or" : "Doublon");
       await page.waitForTimeout(425);
       await page.screenshot({ path: info.outputPath(draw === 7 ? "sept.png" : "doublon.png"), scale: "css" });
-      await expect(page.locator(".c7-results")).toBeVisible();
+      await expect(page.locator(".round-results")).toBeVisible();
     }
     await page.screenshot({ path: info.outputPath("rejouer.png"), scale: "css" });
-    await click("Rejouer");
+    await click("Nouvelle partie");
     await expect(page.locator(".c7-seat")).toHaveCount(2);
     await expect(page.locator(".c7-seat .c7-name strong")).toHaveText(["0 pts","0 pts"]);
     await expect(page.locator(".c7-clock")).toHaveText(/4[45] s/);
@@ -225,29 +231,49 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
     await expect(host.locator(".lobby-players li")).toHaveCount(2);
     await host.getByRole("button", { name: "Lancer la partie" }).click();
     await expect(host.locator(".c7-name b")).toHaveCount(2);
+    await host.locator(".table-guide-trigger").click();
+    await expect(host.locator(".c7-guide")).toBeVisible();
+    await host.locator(".table-guide-trigger").click();
+    await guest.locator(".table-emoji-trigger").click();
+    await guest.locator(".table-emoji-choice").first().click();
+    await expect(host.locator(".table-emoji")).toBeVisible();
+    await host.getByRole("button",{name:"Mettre la partie en pause"}).click();
+    await expect(guest.locator(".pause-chat")).toBeVisible();
+    await host.getByRole("button",{name:"Reprendre la partie"}).click();
+    await expect(guest.locator(".table-pause-overlay")).toHaveCount(0);
     const roster = await host.locator(".c7-name b").allTextContents();
     for (const page of pages) {
       await page.evaluate(() => {
         const timer = setInterval(() => {
-          const table = document.querySelector(".c7-table");
+          const table = document.querySelector(".game-screen");
           if (!table) return;
-          if (table.querySelector(".c7-results h1")?.textContent === "Partie terminée") {
+          if (table.querySelector(".round-results h1")?.textContent === "Fin de la partie") {
             clearInterval(timer);
             return;
           }
           const target = table.querySelector<HTMLButtonElement>(".c7-seat:enabled");
-          const next = table.querySelector<HTMLButtonElement>(".c7-results button:not(.c7-stop)");
+          const next = table.querySelector<HTMLButtonElement>(".round-results .result-primary");
           const stop = table.querySelectorAll('.c7-seat[data-seat="0"] .c7-hand .c7-card').length >= 3;
           const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions .c7-draw");
           (target ?? next ?? action)?.click();
         }, 230);
       });
     }
-    const replay = host.getByRole("button", { name: "Rejouer" });
+    const replay = host.getByRole("button", { name: "Nouvelle partie" });
     await expect(replay).toBeVisible({ timeout: 70000 });
-    await expect(guest.getByText("Partie terminée")).toBeVisible();
-    await expect(guest.getByRole("button", { name: "Rejouer" })).toHaveCount(0);
+    await expect(guest.getByText("Fin de la partie")).toBeVisible();
+    await expect(guest.getByRole("button", { name: "Nouvelle partie" })).toHaveCount(0);
     await host.screenshot({path: info.outputPath("finale.png"),scale:"css"});
+    await host.getByRole("button", {name:"Options",exact:true}).click();
+    const difficulty = host.locator(".result-options [data-bot-difficulty]");
+    const previous = await difficulty.getAttribute("data-bot-difficulty");
+    await difficulty.click();
+    await expect(difficulty).not.toHaveAttribute("data-bot-difficulty",previous!);
+    await expect(guest.locator("[data-bot-difficulty]")).toHaveAttribute("data-bot-difficulty",
+      await difficulty.getAttribute("data-bot-difficulty") ?? "");
+    await host.screenshot({path: info.outputPath("options.png"),scale:"css"});
+    await host.getByRole("slider").press("End");
+    await expect(host.getByText("300 points")).toBeVisible();
     await replay.click();
     for (const page of pages) {
       await expect(page.locator(".c7-name strong")).toHaveText(["0 pts","0 pts"]);

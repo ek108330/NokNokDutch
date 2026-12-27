@@ -29,8 +29,8 @@ function handPoints(cards: Card[]) {
   return cards.reduce((sum, card) => sum + getCardValue(card), 0);
 }
 
-export function rankPlayers<Player extends { totalScore: number }>(players: readonly Player[]) {
-  const sorted = [...players].sort((a, b) => a.totalScore - b.totalScore);
+export function rankPlayers<Player extends { totalScore: number }>(players: readonly Player[], highestFirst = false) {
+  const sorted = [...players].sort((a, b) => highestFirst ? b.totalScore - a.totalScore : a.totalScore - b.totalScore);
   return sorted.map((player) => ({ player, rank: sorted.findIndex(({ totalScore }) => totalScore === player.totalScore) + 1 }));
 }
 

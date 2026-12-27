@@ -3083,7 +3083,7 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   await page.reload();
   await expect(page.locator(".c7-seat")).toHaveCount(2);
-  const result = page.locator(".c7-results");
+  const result = page.locator(".round-results");
   for (let i=0; i<120 && !await result.isVisible(); i++) {
     const choice = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
     if (await choice.isVisible()) await choice.click();
@@ -3122,17 +3122,17 @@ test("Card7 synchronise une manche hors ligne une seule fois après reconnexion"
   await click("Lancer la partie");
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   await page.context().setOffline(true);
-  for (let i=0; i<100 && !await page.locator(".c7-results").isVisible(); i++) {
+  for (let i=0; i<100 && !await page.locator(".round-results").isVisible(); i++) {
     const action = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
     if (await action.isVisible()) await action.click();
     await page.waitForTimeout(200);
   }
-  await expect(page.locator(".c7-results")).toBeVisible();
+  await expect(page.locator(".round-results")).toBeVisible();
   await page.context().setOffline(false);
   await page.reload();
   const profile = async () => (await page.request.get("http://127.0.0.1:15301/api/card7/profile")).json();
   await expect.poll(profile,{timeout:10000}).toMatchObject({rating:50,stats:{rounds:1}});
   await page.reload();
-  await expect(page.locator(".c7-results")).toBeVisible();
+  await expect(page.locator(".round-results")).toBeVisible();
   expect(await profile()).toMatchObject({rating:50,stats:{rounds:1}});
 });

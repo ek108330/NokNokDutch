@@ -85,6 +85,7 @@ function toggleRoundOption(socketId, request) {
     return true;
   }
   if (hub.resultsRound === undefined || hub.resultsRound !== request.roundNumber) return false;
+  if (hub.gameId === "card7" && (option === "isAnonymous" || (option === "isUnranked" && !hub.tracked))) return false;
   if (option === "botDifficulty") {
     const level = botLevels.indexOf(hub.nextOptions?.botDifficulty ?? hub.botDifficulty ?? LEGACY_DEFAULT_BOT_DIFFICULTY);
     hub.nextOptions = { ...hub.nextOptions, botDifficulty: botLevels[(level + 1) % botLevels.length] };
@@ -546,7 +547,7 @@ function addHubBot(socketId, hubId, namedProfiles = false) {
   if (!current?.player.isHost || current.hub.id !== hubId || current.hub.gameFinished ||
       current.hub.hostPause || current.hub.restartAt) return false;
   const { hub } = current;
-  if (hub.gameId === "card7" && hub.gameStarted) return false;
+  if (hub.gameId === "card7" && hub.gameStarted && hub.resultsRound === undefined) return false;
   if (hub.players.length >= hub.maxPlayers) return false;
   seatHubBot(hub, createHubBot(hub, namedProfiles));
   return true;
@@ -861,6 +862,7 @@ function resolveEncryptedRelay(socketId, request) {
 }
 
 module.exports = {
+  applyNextOptions,
   changeHubGame,
   guestNameInUse, expiredGuests, withPlayerName, returningPlayer, publishRoundVariants, openRoundResults, toggleRoundOption,
   lockNextRound, cancelNextRound, canContinueAlone,

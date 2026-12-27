@@ -80,7 +80,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
     players: initial.card7.players.map(p => ({ ...p, stats: p.stats ?? counters() })),
   });
   useEffect(() => {
-    if (!card7?.decision) return;
+    if (!card7?.decision || hub.manualPause) return;
     const actor = card7.players[card7.decision.seat];
     const bot = hub.players.find(player => player.id === actor.id)?.isBot;
     const timer = setTimeout(() => {
@@ -97,7 +97,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   const roundBotDifficulty = useRef(initial.roundBotDifficulty ?? (game && game.phase !== "results" ? initial.hub.botDifficulty : undefined));
   const playedBotDifficulty = useRef(initial.playedBotDifficulty);
   const gameStarted = !!game || !!card7;
-  const atResults = game?.phase === "results";
+  const atResults = game?.phase === "results" || !!card7 && card7.phase !== "playing";
   const finished = !!game?.result?.gameWinnerIds.length;
   const owner = initial.owner;
 
@@ -247,14 +247,24 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   }
 
   if (card7) return <Card7Table playSound={playSound} hub={hub} view={project(card7)} playerId={owner.id} settings={<>{settings}{storageNotice}</>}
+    onTogglePause={() => {
+      if (hub.manualPause) {
+        const elapsed = Date.now() - hub.manualPause.startedAt;
+        setHub({ ...hub, manualPause: undefined });
+        if (card7.decision) setCard7({ ...card7, decision: { ...card7.decision, deadline: card7.decision.deadline + elapsed } });
+      } else setHub({ ...hub, manualPause: { startedAt: Date.now() } });
+    }}
+    onToggleOption={option => option === "botDifficulty" ? cycleDifficulty() : settingsForNext({ [option]: !hub[option] })}
     online={false} quit={() => onRequestLeave(() => close())} send={choice => {
-      if (choice === "replay" && card7.phase === "finished") {
-        const restart = { ...hub, gameNumber: hub.gameNumber + 1, clockVersion: hub.clockVersion + 1 };
+      if (typeof choice === "object" && "seconds" in choice) return setHub({ ...hub, seconds: choice.seconds });
+      if (typeof choice === "object" && "replay" in choice && card7.phase === "finished") {
+        const restart = { ...hub, endThreshold: choice.replay, gameNumber: hub.gameNumber + 1, clockVersion: hub.clockVersion + 1 };
         setHub(restart);
         setCard7(createCard7(restart, Date.now()));
         return;
       }
       const next = structuredClone(card7);
+      if (choice === "next") next.settings.seconds = hub.seconds ?? 30;
       if (choose(next, owner.id, choice, Date.now())) setCard7(next);
     }} />;
   return <main className="home-page" data-theme={theme} data-game={hub.gameId} data-hub-lobby>

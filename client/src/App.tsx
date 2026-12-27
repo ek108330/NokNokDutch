@@ -360,7 +360,7 @@ function App() {
   }, [theme]);
 
 
-  const peers = useHubPeers(card7 ? null : currentHub, playerId, networkReady);
+  const peers = useHubPeers(card7 && !currentHub?.authoritative ? null : currentHub, playerId, networkReady);
   const awaitingPeers = !card7 && import.meta.env.VITE_LEGACY_HUB_GAMEPLAY === "1" && !!currentHub && !currentHub.gameStarted &&
     currentHub.players.some(({ id, isBot }) => !isBot && id !== currentHub.hostId && (playerId === currentHub.hostId
       ? !peers.connectedPeers.includes(id) : !peers.hostConnected));
@@ -1273,7 +1273,15 @@ function App() {
     }
     if (match && accountSession) return deferScreen(<MatchArchive key={path} id={match} tableSummary={!!tableMatch} {...archiveProps} />);
     if (path === "/mes-parties" && accountSession) return deferScreen(<RecentMatches {...archiveProps} />);
-    if (currentHub?.card7) return <Card7Table playSound={playSound} hub={currentHub} view={currentHub.card7} playerId={playerId}
+    const togglePause = currentHub && currentHub.hostId === playerId && networkReady && !currentHub.gameFinished
+      ? () => socket.emit("hub:pause", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
+        action: currentHub.manualPause ? "resume" : "pause" }) : undefined;
+    if (currentHub?.card7) return <Card7Table key={currentHub.id + currentHub.gameNumber}
+      connected={networkReady} peers={peers} management={management} onTogglePause={togglePause}
+      friendDirectory={account && networkReady ? friends : undefined}
+      onToggleOption={option => socket.emit("hub:round-option", { hubId: currentHub.id,
+        gameNumber: currentHub.gameNumber, roundNumber: currentHub.resultsRound, option })}
+      playSound={playSound} hub={currentHub} view={currentHub.card7} playerId={playerId}
       settings={settings} quit={requestHubDeparture} send={choice => {
         if (networkReady) socket.emit("card7:play", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
           version: currentHub.card7?.version, choice });
@@ -1330,9 +1338,7 @@ function App() {
           onScoresVisible={showScoreRound}
           rewards={rewards.roundAwards}
           clockVersion={currentHub.clockVersion}
-          onTogglePause={currentHub.hostId === playerId && networkReady && !currentHub.gameFinished
-            ? () => socket.emit("hub:pause", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
-              action: currentHub.manualPause ? "resume" : "pause" }) : undefined}
+          onTogglePause={togglePause}
           pause={currentHub.hostPause
             ? { reason: currentHub.hostPause.transfer ? "transfer" : "host", deadline: currentHub.pauseDeadline }
             : !networkReady ? { reason: "local" }
@@ -1522,7 +1528,7 @@ function App() {
         ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
         effectsVolume={effectsVolume} onEffectsVolumeChange={changeEffectsVolume}
         hapticsEnabled={hapticsEnabled} onHapticsChange={changeHapticsEnabled}
-        management={path === tournamentPath || (card7 && !!currentHub?.gameStarted) ? undefined : management}
+        management={path === tournamentPath || (card7 && currentHub?.card7?.phase === "playing") ? undefined : management}
         home={path === "/" && !currentHub && !offlineTable}
         onEndGame={offlineTable && legacyOffline ? () => offlineEndGame.current?.() : management ? interrupt : undefined}
         card7={card7} onTutorial={card7 ? undefined : () => navigate(tutorialPath)}

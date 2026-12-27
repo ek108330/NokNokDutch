@@ -54,6 +54,11 @@ test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second l
     tables.action({ hub, player }, { version, hubId: hub.id, gameNumber: 1, choice });
   }
   const request = { version: hub.card7.version, hubId: hub.id, gameNumber: 1, choice: "next" };
+  tables.action({hub, player:players[1]}, {...request, choice:{seconds:45}});
+  assert.deepEqual(hub.card7.proposals,[{playerId:"B",variant:45}]);
+  tables.action({hub, player:players[0]}, {...request, choice:{seconds:45}});
+  assert.deepEqual(hub.card7.proposals,[]);
+  hub.nextOptions = { botDifficulty:"expert", isPrivate:true };
   t.mock.timers.tick(29999);
   tables.action({ hub, player: players[1] }, request);
   assert.equal(hub.card7.phase,"results");
@@ -62,5 +67,8 @@ test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second l
   tables.action({ hub, player: players[0] }, request);
   assert.equal(hub.card7.version, request.version+1);
   assert.equal(hub.card7.round,2);
+  assert.equal(hub.card7.decision.deadline,76000);
+  assert.equal(hub.botDifficulty,"expert");
+  assert.equal(hub.isPrivate,true);
   tables.drop(hub);
 });

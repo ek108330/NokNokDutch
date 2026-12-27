@@ -16,7 +16,7 @@ export function project(game: Game, nextAt?: number) {
   const effects = game.stack.flatMap(t => t.action !== "draw" && t.effect ? [t.effect] : []);
   const discard = game.discard.findLast(card => !effects.some(e => e.card.id === card.id));
   return {
-    nextAt, effects,
+    nextAt, effects, proposals: [] as { playerId: string; variant: typeof durations[number] }[],
     motion: game.motion, saving: false, forced: game.stack.filter(t => t.forced).length, version: game.version, phase: game.phase, decision: game.decision, players: game.players,
     count: game.stock.length, discard, options: targets(game),
     winners: game.winners, roundWinners: game.roundWinners,
@@ -25,14 +25,14 @@ export function project(game: Game, nextAt?: number) {
   };
 }
 export type Card7View = ReturnType<typeof project>;
-export type Choice = "draw" | "stop" | "next" | "replay" | { targetId: string };
+export type Choice = "draw" | "stop" | "next" | "replay" | { targetId: string } | { seconds: typeof durations[number] } | { replay: typeof goals[number] };
 
 export function choose(game: Game, playerId: string, choice: Choice, now: number) {
   if (choice === "replay") return false;
   if (choice === "next") return nextRound(game, now, Math.random);
   const input = { playerId, version: game.version };
   if (choice === "draw" || choice === "stop") return play(game, { ...input, action: choice }, now, Math.random);
-  if (!choice || typeof choice.targetId !== "string") return false;
+  if (!choice || typeof choice !== "object" || !("targetId" in choice) || typeof choice.targetId !== "string") return false;
   return play(game, { ...input, action: "target", targetId: choice.targetId }, now, Math.random);
 }
 

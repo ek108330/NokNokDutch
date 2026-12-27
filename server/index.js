@@ -1323,7 +1323,7 @@ io.on("connection", (socket) => {
   onEvent("hub:engine-command", async (request) => {
     const current = findPlayerHub(socket.id);
     const { message } = request ?? {};
-    if (current?.hub.gameId === "card7") return;
+    if (current?.hub.gameId === "card7" && !["table-emoji-request", "table-emoji"].includes(message?.type)) return;
     if (!current?.hub.authoritative || current.hub.id !== request?.hubId || current.hub.gameNumber !== request.game ||
         !message || typeof message !== "object") return;
     const { hub, player } = current;

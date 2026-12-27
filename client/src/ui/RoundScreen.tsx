@@ -1,10 +1,12 @@
+import { VARIANT_LABELS, type GameVariants } from "../game/variants";
+import { TableToolbar, TablePause } from "./TableToolbar";
 import { manualDiagnosticsAccountId } from "../../../shared/manualDiagnostics";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { CircleHelp, Clock3, Pause, Play } from "lucide-react";
+import { Clock3 } from "lucide-react";
 import { GAME_CONFIG } from "../config/gameConfig";
 import type { Hub, HubOption, HubOptions, HubPlayer } from "../../../shared/hubTypes";
 import type { RewardBadge } from "../../../shared/rewardTypes";
-import { pauseResumeMs, roundStartMs } from "../../../shared/roundTiming.json";
+import { roundStartMs } from "../../../shared/roundTiming.json";
 import { memorizationLimit } from "../game/memorization";
 import { anonymousThemeName } from "../game/anonymousProfiles";
 import type { CardTarget, GameState } from "../game/gameTypes";
@@ -15,7 +17,6 @@ import type { useHubPeers } from "../network/useHubPeers";
 import { useNetworkLatency } from "../network/useNetworkLatency";
 import { useTableEmojis } from "../network/useTableEmojis";
 import GameTable, { UpcomingTableArt } from "./GameTable";
-import TableEmojiPicker from "./TableEmojiPicker";
 import CardBlockReportButton from "./CardBlockReportButton";
 import { emojis as emojiChoices } from "../../../shared/hubSocial.json";
 import { ActionCardGuide, ActiveVariants } from "./TableGuide";
@@ -292,19 +293,13 @@ export default function RoundScreen({
   }
 
   const modern = gameUiVersion === 2;
-  const pauseLabel = manualPause ? "Reprendre la partie" : "Mettre la partie en pause";
   const guideVisible = phase === "playing" && showCardGuide && !paused;
   const reportTurn = membersById.get(playerId)?.accountId === manualDiagnosticsAccountId &&
     (!practice || tournamentLabel) && !spectating && !paused ? turn.view : null;
   const invitations = !practice && !spectating && !membersById.get(playerId)?.isBot && friendDirectory &&
     <HubInvitePanel hubId={hubId} directory={friendDirectory} members={members} connected={connected} />;
-  const toolbar = <div className="table-options">
-    {tournamentAbandon ? <div className="tournament-toolbar-left">{tournamentAbandon}</div> :
-      scene?.variants && !finished && <ActiveVariants variants={scene.variants} />}
-    <div className="table-toolbar-center">
-      {(!practice || tournamentLabel) && (emojisEnabled || manualPause || phase === "dealing") &&
-        <TableEmojiPicker key={emojisEnabled ? "emoji-ready" : "emoji-disabled"} disabled={!emojisEnabled} onChoose={chooseEmoji} />}
-      {reportTurn && scene && <CardBlockReportButton tournament={!!tournamentLabel} report={{
+  const toolbar = <TableToolbar left={tournamentAbandon ? <div className="tournament-toolbar-left">{tournamentAbandon}</div> :
+      scene?.variants && !finished && <ActiveVariants variants={scene.variants} />} report={reportTurn && scene && <CardBlockReportButton tournament={!!tournamentLabel} report={{
         hubId, round: roundNumber, turn: reportTurn.number, clockVersion: scene.clockVersion,
         activePlayerId: reportTurn.playerId, hasDrawn: reportTurn.hasDrawn, power: reportTurn.power?.kind ?? null,
         remainingMs: Math.round(turn.remaining), discardReference: reportTurn.reaction.reference,
@@ -314,37 +309,14 @@ export default function RoundScreen({
         connection: playerId === hostId ? "host" : !hostConnected ? "unavailable" :
           peers.relayedPeers.includes(hostId) ? "relay" : "direct",
       }} />}
-    </div>
-    <div className="table-toolbar-actions">
-      {phase === "playing" && <button type="button" className="table-guide-trigger"
-        aria-label="Aide des cartes action" title="Aide des cartes action" aria-pressed={guideVisible}
-        aria-controls={guideVisible ? cardGuideId : undefined} disabled={paused} onClick={toggleCardGuide}>
-        <CircleHelp aria-hidden="true" />
-      </button>}
-      {onTogglePause && (manualPause || (phase && phase !== "results")) &&
-        <button type="button" className="pause-trigger" aria-label={pauseLabel} title={pauseLabel}
-          disabled={manualPause?.deadline !== undefined} onClick={onTogglePause}>
-          {manualPause ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-        </button>}
-      {invitations}
-      {!(modern && manualPause) && settings}
-    </div>
-  </div>;
-
-  const pauseRemaining = manualPause?.deadline === undefined ? null : Math.max(0, manualPause.deadline - now);
-  const pauseOverlay = manualPause && <div className="table-pause-overlay">
-    <section className="table-pause-panel" aria-labelledby="table-pause-title">
-      {modern && settings}
-      <h1 id="table-pause-title" aria-live="polite">{pauseRemaining === null ? "Partie en pause" : "Reprise de la partie"}</h1>
-      {pauseRemaining !== null && <>
-        <PerimeterClock remaining={pauseRemaining} duration={pauseResumeMs} label="Reprise dans" />
-        <strong className="pause-countdown-number" aria-hidden="true">
-          {Math.ceil(Math.max(1, Math.min(pauseResumeMs, pauseRemaining)) / 1_000)}
-        </strong>
-      </>}
-      {pauseChat}
-    </section>
-  </div>;
+    settings={settings} invitations={invitations} emojisEnabled={emojisEnabled}
+    chooseEmoji={(!practice || tournamentLabel) && (emojisEnabled || manualPause || phase === "dealing") ? chooseEmoji : undefined}
+    paused={paused} guideVisible={guideVisible} cardGuideId={cardGuideId}
+    toggleCardGuide={phase === "playing" ? toggleCardGuide : undefined}
+    manualPause={!!manualPause} modern={modern} resuming={manualPause?.deadline !== undefined}
+    onTogglePause={manualPause || (phase && phase !== "results") ? onTogglePause : undefined} />;
+  const pauseOverlay = manualPause && <TablePause settings={modern && settings} chat={chat}
+    pauseRemaining={manualPause.deadline === undefined ? null : Math.max(0, manualPause.deadline - now)} />;
 
   if (manualPause && (!scene || turn.waitingForClock || phase === "results" || !connectionReady)) {
     return <main className="game-screen table-screen">{pauseOverlay}{toolbar}</main>;
@@ -429,6 +401,9 @@ export default function RoundScreen({
       <RoundResults gameUiVersion={gameUiVersion}
         key={roundNumber}
         result={scene.result}
+        variants={(Object.keys(VARIANT_LABELS) as (keyof GameVariants)[]).map(key =>
+          ({ key, label: VARIANT_LABELS[key], active: scene.result.nextVariants[key] }))}
+        proposals={scene.result.variantProposals}
         isUnranked={scene.isUnranked}
         chat={chat}
         rewards={scene.isUnranked ? undefined : rewards?.filter((badge) => badge.round?.number === roundNumber)}
