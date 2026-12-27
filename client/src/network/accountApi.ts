@@ -2,6 +2,7 @@ import type { Account, DirectoryPlayer, MatchStatus, Profile, SavedMatch } from 
 import type { Friendship, FriendsList } from "../../../shared/friends";
 import type { RewardKey, Rewards } from "../../../shared/rewardTypes";
 import type { PixelAvatar } from "../../../shared/pixelAvatar";
+import { serverNow } from "./serverClock";
 import { SERVER_URL } from "./socket";
 
 export type AccountSession = { enabled: boolean; account: Account | null; tournamentPublicAt?: number; expiresAt?: number; tournamentPilot?: true };
@@ -159,11 +160,42 @@ export const readMatch = (id: string, signal?: AbortSignal) =>
 export const readTableSummary = (id: string, signal?: AbortSignal) =>
   request<SavedMatch>(`/matches/${encodeURIComponent(id)}?table=1`, matchOptions(id, signal));
 export type DirectorySort = { column: "position" | "name" | "rounds" | "wins" | "rating" | "week"; direction: "asc" | "desc" };
-export const readPlayers = (query: string, after: string, sort: DirectorySort, signal?: AbortSignal) =>
+type Card7RankingRow = Pick<DirectoryPlayer, "id" | "name" | "matches" | "rounds" | "avatarStyle"> &
+  { rn: number; ratingAt: number; wins: number; week: number | null };
+
+// Card7 also serves older clients that consume the full ranking. Adapt that snapshot to the common directory.
+async function card7Players(signal?: AbortSignal) {
+  const rows = await sharedRead<Card7RankingRow[]>("/card7/ranking", signal);
+  const now = serverNow();
+  let place = 0;
+  return rows.map(({ rn, wins, week, ...p }) => ({ ...p, rating: rn, roundWinRate: p.rounds ? wins / p.rounds : 0,
+    ratingWeekStart: week == null || p.ratingAt > now ? null : rn - week, week }))
+    .sort((a,b) => b.rating - a.rating || b.matches - a.matches || b.roundWinRate - a.roundWinRate || a.id.localeCompare(b.id))
+    .map(p => ({ ...p, position: p.ratingAt <= now ? ++place : null }));
+}
+
+async function card7Page(query: string, after: string, sort: DirectorySort, signal?: AbortSignal) {
+  const players = await card7Players(signal);
+  const key = sort.column === "wins" ? "roundWinRate" : sort.column;
+  const direction = sort.direction === "asc" ? 1 : -1;
+  const filtered = players.filter(p => p.name.replaceAll(" ", "").toLowerCase().startsWith(query.toLowerCase()))
+    .sort((a,b) => {
+      if ((a.position == null) !== (b.position == null)) return a.position == null ? 1 : -1;
+      const x = a[key], y = b[key];
+      if (x == null || y == null) return Number(x == null) - Number(y == null);
+      return direction * (typeof x === "string" ? x.localeCompare(String(y), "fr") : x - Number(y));
+    });
+  const start = Number(after), end = start + 30;
+  return { players: filtered.slice(start, end), next: filtered.length > end ? String(end) : null };
+}
+
+export const readPlayers = (query: string, after: string, sort: DirectorySort, signal?: AbortSignal, card7 = false) =>
+  card7 ? card7Page(query, after, sort, signal) :
   sharedRead<{ players: (DirectoryPlayer & { position: number | null })[]; next: string | null }>(
     "/players?" + new URLSearchParams({ q: query, after, sort: sort.column, direction: sort.direction }), signal);
 export const readProfile = (id: string, signal?: AbortSignal) => request<Profile>(`/players/${encodeURIComponent(id)}`, { signal });
-export const readPodium = (signal?: AbortSignal) => sharedRead<DirectoryPlayer[]>("/podium", signal);
+export const readPodium = (signal?: AbortSignal, card7 = false) => card7 ?
+  card7Players(signal).then(players => players.filter(p => p.position && p.rounds).slice(0, 3)) : sharedRead<DirectoryPlayer[]>("/podium", signal);
 export const readRecentMatches = (cursor: string | null, signal?: AbortSignal) =>
   request<{ matches: RecentMatch[]; next: string | null }>(
     "/matches/recent" + (cursor ? `?before=${encodeURIComponent(cursor)}` : ""), { signal });

@@ -1,6 +1,6 @@
-const { applyNextOptions } = require("./hubManager");
+const { applyNextOptions, canContinueAlone, createHubBot, seatHubBot } = require("./hubManager");
 const { advanceRound, createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
-const { botDelay, leave } = require("../shared/card7/engine.ts");
+const { botDelay, leave, sevenMs } = require("../shared/card7/engine.ts");
 
 function card7Tables(getHub, broadcast, save, replaceBots) {
   const games = new WeakMap();
@@ -28,7 +28,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     });
     if (!rows.length) { entry.saved = number; return; }
     const payload = { match: hub.id + ":" + entry.number, number, started: entry.started, at: now,
-      ranked: !hub.isUnranked, ratings: entry.ratings, rows };
+      ranked: !hub.isUnranked, rows };
     entry.pending = true;
     const retry = async () => {
       try {
@@ -59,7 +59,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     const { game } = entry;
     const now = Date.now();
     for (const player of game.players) {
-      if (!hub.players.some(member => member.id === player.id)) leave(game, player.id, now, Math.random);
+      if (!hub.players.some(member => member.id === player.id)) leave(game, player.id, now, Math.random, true);
     }
     const paused = hub.hostPause || hub.manualPause;
     if (paused) {
@@ -92,12 +92,10 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     }, bot ? botDelay(game, now) : Math.max(1, game.decision.deadline - now)).unref();
   }
 
-  const ratings = hub => new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.accountId, p.rating]));
-
   function begin(hub) {
     const game = createCard7(hub, Date.now());
     const accounts = new Map(hub.players.filter(p => p.accountId && !p.isBot).map(p => [p.id, p.accountId]));
-    games.set(hub, { game, proposals: [], number: hub.gameNumber, accounts, ratings: ratings(hub), started: Date.now() });
+    games.set(hub, { game, proposals: [], number: hub.gameNumber, accounts, started: Date.now() });
     hub.authoritative = true;
     hub.gameStarted = true;
     hub.gameUiVersion = 2;
@@ -112,6 +110,8 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
         (request.choice === "next" && !player.isHost && !(Date.now() >= entry.nextAt))) return;
     const choice = request.choice;
+    const motion = entry.game.motion;
+    if (motion && Date.now() < motion.at + sevenMs && motion.moves.some(move => move.kind === "seven")) return;
     if (goals.includes(choice?.goal)) {
       if (!player.isHost || entry.pending || entry.game.phase !== "results") return;
       hub.endThreshold = choice.goal;
@@ -149,12 +149,12 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     if (request.choice === "next") {
       if (entry.pending || hub.seatingFriends || entry.game.phase !== "results" ||
           hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
+      if (canContinueAlone(hub, player)) seatHubBot(hub, createHubBot(hub, !!hub.tracked));
       const now = Date.now();
       if (!advanceRound(entry.game, hub, now)) return;
       entry.proposals = [];
       applyNextOptions(hub);
       entry.started = now;
-      entry.ratings = ratings(hub);
       for (const p of hub.players) if (p.accountId && !p.isBot) entry.accounts.set(p.id, p.accountId);
       broadcast();
       return;

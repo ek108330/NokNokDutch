@@ -30,7 +30,7 @@ import { scheduleNextRound } from "./game/roundCycle";
 import { applyDepartures } from "./game/turn";
 import type { UpdateHostRound } from "./game/useRoundTurn";
 import GameSettings from "./ui/GameSettings";
-import { InterruptConfirmation } from "./ui/HubManagement";
+import { InterruptConfirmation, type HubManagementOptions } from "./ui/HubManagement";
 import HubLobby from "./ui/HubLobby";
 import HubPreview from "./ui/HubPreview";
 import HubName from "./ui/HubName";
@@ -147,6 +147,7 @@ function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineModePending, setOfflineModePending] = useState(false);
   const [offlineTable, setOfflineTable] = useState<OfflineTable>();
+  const [offlineManagement, setOfflineManagement] = useState<HubManagementOptions>();
   const [legacyOffline, setLegacyOffline] = useState(false);
   const offlineEndGame = useRef<(() => Promise<boolean>) | null>(null);
   const [offlineScene, setOfflineScene] = useState<"menu" | "game" | "score">("menu");
@@ -1220,7 +1221,7 @@ function App() {
     if (path === "/" && offlineTable) return deferScreen(<OfflineHub initial={offlineTable} online={networkReady}
       onClose={() => { setOfflineTable(undefined); setOfflineScene("menu"); }} onScene={setOfflineScene}
       playSound={playSound} playCue={playCue} vibrate={vibrate} settings={settings} navigate={navigate} publish={publishOffline}
-      onLegacyGame={setLegacyOffline} endGameRef={offlineEndGame} onPersonalStats={setPersonalStats} onRequestLeave={requestTableDeparture} />);
+      onManagement={setOfflineManagement} onLegacyGame={setLegacyOffline} endGameRef={offlineEndGame} onPersonalStats={setPersonalStats} onRequestLeave={requestTableDeparture} />);
     if (path === tournamentPath) {
       if (tournamentAccount && canEnterTournament) return deferScreen(<TournamentScreen key={tournamentAccount.id}
         account={tournamentAccount} connected={networkReady} android={isAndroid}
@@ -1245,14 +1246,14 @@ function App() {
     };
     const previousPath = window.history.state?.previous;
     const tournamentRewards = tournamentData && { data: tournamentData, refresh: tournament.refresh };
-    if (card7 && (profile || path === "/joueurs" || (account && ["/mes-stats", "/mes-parties", "/recompenses"].includes(path)))) {
+    if (card7 && (profile || (account && ["/mes-stats", "/mes-parties", "/recompenses"].includes(path)))) {
       return <Card7Progress key={path} profile={profile} path={path} navigate={navigate} />;
     }
     if (profile) return deferScreen(<PublicProfile key={profile} id={profile} viewerId={account?.id}
       rankingPath={previousPath === "/joueurs" || previousPath === tournamentPath ? previousPath : undefined}
       rewards={profile === account?.id ? rewards : undefined}
       tournamentRewards={profile === account?.id ? tournamentRewards : undefined} {...archiveProps} />);
-    if (path === "/joueurs") return deferScreen(<PlayersDirectory {...archiveProps} />);
+    if (path === "/joueurs") return deferScreen(<PlayersDirectory key={game.id} card7={card7} {...archiveProps} />);
     if (path === "/mes-stats" && account) return deferScreen(<PublicProfile key={account.id} id={account.id} personal
       rewards={rewards} tournamentRewards={tournamentRewards} {...archiveProps} />);
     if (path === "/recompenses" && account) return deferScreen(<RewardsScreen key={account.id} id={account.id}
@@ -1277,7 +1278,7 @@ function App() {
       ? () => socket.emit("hub:pause", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
         action: currentHub.manualPause ? "resume" : "pause" }) : undefined;
     if (currentHub?.card7) return <Card7Table key={currentHub.id + currentHub.gameNumber}
-      connected={networkReady} peers={peers} management={management} onTogglePause={togglePause}
+      connected={networkReady} peers={peers} onTogglePause={togglePause}
       friendDirectory={account && networkReady ? friends : undefined}
       onToggleOption={option => socket.emit("hub:round-option", { hubId: currentHub.id,
         gameNumber: currentHub.gameNumber, roundNumber: currentHub.resultsRound, option })}
@@ -1524,11 +1525,13 @@ function App() {
         onJoin={() => navigate("/")} />
       {currentHub && games.length > 1 && <HomeGames dialog={gamesDialog} selected={game.id} onSelect={changeHubGame} />}
       <GameSettings onGames={games.length > 1 && currentHub && currentHub.hostId === playerId && networkReady &&
+        !(currentHub.gameId === "card7" && currentHub.gameStarted && !currentHub.gameFinished && currentHub.players.some(p => !p.isHost && !p.isBot)) &&
         (!currentHub.card7?.saving && (!currentHub.gameStarted || currentHub.gameFinished || (currentHub.resultsRound !== undefined && !currentHub.startingRound)))
         ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
         effectsVolume={effectsVolume} onEffectsVolumeChange={changeEffectsVolume}
         hapticsEnabled={hapticsEnabled} onHapticsChange={changeHapticsEnabled}
-        management={path === tournamentPath || (card7 && currentHub?.card7?.phase === "playing") ? undefined : management}
+        management={offlineTable ? offlineManagement : path === tournamentPath || (card7 && (currentHub?.card7?.phase === "playing" ||
+          currentHub?.card7?.saving || currentHub?.manualPause || currentHub?.hostPause)) ? undefined : management}
         home={path === "/" && !currentHub && !offlineTable}
         onEndGame={offlineTable && legacyOffline ? () => offlineEndGame.current?.() : management ? interrupt : undefined}
         card7={card7} onTutorial={card7 ? undefined : () => navigate(tutorialPath)}

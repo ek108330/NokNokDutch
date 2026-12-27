@@ -23,7 +23,8 @@ export type Move = {
 type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card } };
 type Decision = { seat: number; deadline: number; forced?: boolean; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
-type Settings = { goal: 100 | 200 | 300; seconds: 15 | 30 | 45 | 60 };
+export const goals = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] as const;
+type Settings = { goal: typeof goals[number]; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
   deckOffset?: number;
   panelUntil?: number;
@@ -55,7 +56,7 @@ function deal(game: Game, now: number, random: () => number) {
 export function start(ids: string[], now: number, random: () => number,
   settings: Settings = { goal: 200, seconds: 30 }): Game {
   if (ids.length < 2 || ids.length > 6 || new Set(ids).size !== ids.length ||
-      ids.some(id => !id) || ![100, 200, 300].includes(settings.goal) ||
+      ids.some(id => !id) || !goals.includes(settings.goal) ||
       ![15, 30, 45, 60].includes(settings.seconds)) throw new Error("Configuration Card7 invalide");
   const game: Game = {
     motion: { at: now, moves: [] }, settings: { ...settings }, players: ids.map(id => ({ id, status: "active", drawn: false, cards: [], total: 0, stats: counters() })),
@@ -77,8 +78,8 @@ export function targets(game: Game) {
 }
 
 export const panelMs = 2000;
+export const sevenMs = 2400;
 export const staggerMs = 570;
-export const fadeMs = 120;
 
 export function showsPanel(move: Move) {
   return move.kind === "out" || move.kind === "seven" ||
@@ -268,7 +269,7 @@ export function play(game: Game, command: Command, now: number, random: () => nu
   return true;
 }
 
-export function leave(game: Game, id: string, now: number, random: () => number) {
+export function leave(game: Game, id: string, now: number, random: () => number, allowSolo = false) {
   const player = game.players.find(item => item.id === id);
   if (!player || player.status === "left" || game.phase === "finished" || game.phase === "abandoned") return false;
   if (game.phase === "results") {
@@ -278,7 +279,7 @@ export function leave(game: Game, id: string, now: number, random: () => number)
   game.motion = { at: now, moves: [] };
   player.status = "left";
   game.version++;
-  const abandoned = game.players.filter(item => item.status !== "left").length < 2;
+  const abandoned = game.players.filter(item => item.status !== "left").length < (allowSolo ? 1 : 2);
   const decision = game.decision;
   if (decision && (abandoned || game.players[decision.seat] === player || (decision.targetCard && !targets(game).length))) {
     if (decision.targetCard) {

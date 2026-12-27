@@ -598,7 +598,8 @@ test("le classement défile dans sa tuile et restaure la recherche au retour d�
   await expect(table.getByRole("columnheader")).toHaveText(["Rang", "Nom", "Manches", "Victoires", "RN", "7j"]);
   await expect(table.locator("tbody tr")).toHaveCount(30);
   await expect(podium.locator(".podium-name")).toHaveText(players.slice(0, 3).map(({ name }) => name));
-  await expect(podium.locator(".podium-laurels")).toHaveCount(1);
+  await expect(podium.locator('.podium-step[data-place="1"] .podium-crown')).toHaveCount(1);
+  await expect(podium.locator(".podium-rank")).toHaveCount(3);
   for (const [property, value] of Object.entries(tileBorder)) await expect(podium).toHaveCSS(property, value);
   expect(await podium.evaluate((element) => element.nextElementSibling?.classList.contains("directory-card"))).toBe(true);
 
@@ -617,8 +618,9 @@ test("le classement défile dans sa tuile et restaure la recherche au retour d�
       items.map((item) => item.getBoundingClientRect().toJSON()));
     expect(second.left).toBeLessThan(first.left);
     expect(first.left).toBeLessThan(third.left);
-    expect(second.height / first.height).toBeCloseTo(0.85, 2);
-    expect(third.height / first.height).toBeCloseTo(0.65, 2);
+    expect(first.height).toBeGreaterThanOrEqual(84);
+    expect(second.height).toBeCloseTo(68, 0);
+    expect(third.height).toBeCloseTo(57, 0);
     await page.screenshot({ path: testInfo.outputPath(`classement-${width}.png`) });
 
     await card.hover();
@@ -3096,6 +3098,10 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await expect(page.locator(".lobby-players li")).toHaveCount(2);
   await changeGame("Card7");
   await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(page.locator(".home-stats button")).toHaveCount(4);
+  await expect(page.locator(".home-stats svg")).toHaveCount(0);
+  await expect(page.locator(".home-stats button").first()).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+  await page.screenshot({path: info.outputPath("accueil-card7.png")});
   await page.getByRole("button", { name: "Mes stats" }).click();
   await expect(page.locator(".c7-progress section").filter({hasText: /^Manches1$/})).toBeVisible();
   await page.screenshot({ path: info.outputPath("statistiques.png") });
@@ -3106,8 +3112,41 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await page.getByRole("button", { name: "Accueil" }).click();
   await page.getByRole("button", { name: "Classement" }).click();
   await expect(page.getByRole("heading", { name: "Classement" })).toBeVisible();
+  await expect(page.locator(".directory-screen .directory-ranking")).toBeVisible();
+  await expect(page.locator(".directory-ranking thead button")).toHaveCount(6);
+  await page.getByRole("searchbox").fill("SeptOrTest");
   await expect(page.getByRole("row").filter({hasText:"SeptOrTest"})).toContainText("H-24");
+  await page.locator(".directory-ranking tbody a").first().click();
+  await page.getByRole("button",{name:"Retour au classement"}).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("SeptOrTest");
   await page.screenshot({ path: info.outputPath("classement.png") });
+});
+
+test("Card7 partage le podium, le tri et les pages du classement Dutch", async ({page},info) => {
+  await page.setViewportSize({width:360,height:780});
+  await signIn(page,"SeptClasse",true);
+  const rows = Array.from({length:32},(_,i) => ({
+    id: "card7-" + i, name: ["Alix","Lina","Milo","Noé","Sam","Inès"][i] ?? "Joueur" + i,
+    matches: 50 - i, rounds: 130 - 2*i, wins: 55 - i, avatarStyle: i, rn: 75 - i,
+    ratingAt: i === 31 ? Date.now()+86400000 : 0, week: [3,-2,1,0,null][i%5],
+  }));
+  await page.route("**/api/card7/ranking", route => route.fulfill({ json: rows }));
+  await page.getByRole("button",{name:"Jeux",exact:true}).click();
+  await page.getByRole("button",{name:"Card7",exact:true}).click();
+  await page.getByRole("button",{name:"Classement",exact:true}).click();
+  await expect(page.locator(".rating-podium .podium-name")).toHaveText(["Alix","Lina","Milo"]);
+  const table = page.locator(".directory-ranking");
+  await expect(table.locator("tbody tr")).toHaveCount(30);
+  await page.screenshot({path:info.outputPath("podium-card7.png")});
+  await table.getByRole("button",{name:"RN",exact:true}).click();
+  await expect(table.locator("tbody tr").first()).toContainText("Joueur30");
+  await page.getByRole("button",{name:"Suivant"}).click();
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.locator("tbody tr").last()).toContainText("H-24");
+  await page.getByRole("button",{name:"Précédent"}).click();
+  await page.getByRole("searchbox").fill("Ali");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Alix");
 });
 
 test("Card7 synchronise une manche hors ligne une seule fois après reconnexion", async ({page}) => {

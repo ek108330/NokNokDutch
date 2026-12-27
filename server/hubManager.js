@@ -1,6 +1,7 @@
 const { randomBytes, randomUUID } = require("crypto");
 const { emojis, historyPageSize, maxMessageLength, typingRefreshMs } = require("../shared/hubSocial.json");
 const endThresholds = require("../shared/endThresholds.json");
+const { goals: card7Goals } = require("../shared/card7/engine.ts");
 const optionLabels = require("../shared/hubOptions.json");
 const { botDifficulty: _botDifficulties, ...booleanOptions } = optionLabels;
 const { BOT_DIFFICULTIES: botLevels, DEFAULT_BOT_DIFFICULTY, LEGACY_DEFAULT_BOT_DIFFICULTY, botDifficultyLabel } = require("../shared/botDifficulty.ts");
@@ -432,6 +433,7 @@ function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, ra
     hostPause: null,
     clockVersion: 0,
     ...gameModules.get(gameId).defaults(),
+    ...(gameId === "card7" && { isUnranked: !tracked }),
   };
   hubs.set(hub.id, hub);
   attachSocket(hub, host, socketId);
@@ -520,7 +522,7 @@ function updateHubSettings(socketId, settings) {
   const { hub } = current;
   const threshold = settings?.endThreshold;
   if (hub.gameId === "card7") {
-    if (![100, 200, 300].includes(threshold)) return null;
+    if (!card7Goals.includes(threshold)) return null;
     if (settings.seconds !== undefined) {
       if (![15, 30, 45, 60].includes(settings.seconds)) return null;
       hub.seconds = settings.seconds;

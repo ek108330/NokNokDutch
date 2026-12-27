@@ -270,7 +270,7 @@ export default function RoundResults<Key extends string | number>({
                 {onThresholdChange && !isFinal && <EndThresholdSetting thresholds={thresholds} label="Score objectif"
                   value={result.endThreshold} onChange={onThresholdChange} disabled={!canEditVariants} />}
               </div>}
-              {management && (optionRules?.card7 || optionsOpen) && <ManageTableButton management={management} />}
+              {management && !optionRules?.card7 && optionsOpen && <ManageTableButton management={management} />}
             </div>
             {(isHost || showStartNext || soloContinuation) && (
               <div className="result-actions" data-leave={!!leave || undefined}>

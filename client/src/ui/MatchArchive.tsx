@@ -500,7 +500,7 @@ function nextRatingActivation({ players }: { players: { ratingAt?: number | null
 
 type DirectoryHistory = { query: string; pages: string[]; sort: DirectorySort; scrollTop: number };
 
-export function PlayersDirectory(props: RouteProps) {
+export function PlayersDirectory({ card7 = false, ...props }: RouteProps & { card7?: boolean }) {
   const [saved] = useState<DirectoryHistory | undefined>(() => window.history.state?.directory);
   const [query, setQuery] = useState(saved?.query ?? "");
   const [pages, setPages] = useState(saved?.pages ?? [""]);
@@ -518,15 +518,15 @@ export function PlayersDirectory(props: RouteProps) {
     }
   }, [podium]);
   const loader = useCallback(async (signal: AbortSignal) => ({
-    ...await readPlayers(query, cursor, sort, signal), key: requestKey,
-  }), [query, cursor, sort, requestKey]);
+    ...await readPlayers(query, cursor, sort, signal, card7), key: requestKey,
+  }), [query, cursor, sort, requestKey, card7]);
   useEffect(() => {
     const controller = new AbortController();
-    void readPodium(controller.signal).then(setPodium, () => {
+    void readPodium(controller.signal, card7).then(setPodium, () => {
       if (!controller.signal.aborted) setPodium([]);
     });
     return () => controller.abort();
-  }, []);
+  }, [card7]);
 
   function resetScroll() {
     scrollToRestore.current = 0;

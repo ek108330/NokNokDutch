@@ -1,3 +1,4 @@
+import type { HubManagementOptions } from "./HubManagement";
 import { botDelay, counters } from "../../../shared/card7/engine";
 import { Card7Table } from "./Card7";
 import { advanceRound, automatic, choose, createCard7, project } from "../../../shared/card7/view";
@@ -61,6 +62,7 @@ type Props = {
   settings: ReactNode;
   navigate: (path: string) => void;
   onClose: () => void;
+  onManagement: (options?: HubManagementOptions) => void;
   onScene: (scene: "menu" | "game" | "score") => void;
   publish: (table: OfflineTable, signal: AbortSignal) => Promise<((latest: GameState | null) => void) | undefined>;
   onLegacyGame: (legacy: boolean) => void;
@@ -72,7 +74,7 @@ type Props = {
   vibrate: PlayHaptic;
 };
 
-export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, publish, onLegacyGame, endGameRef, onPersonalStats, onRequestLeave, playSound, playCue, vibrate }: Props) {
+export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, onManagement, publish, onLegacyGame, endGameRef, onPersonalStats, onRequestLeave, playSound, playCue, vibrate }: Props) {
   const theme = usePersonalTheme();
   const [hub, setHub] = useState(initial.hub);
   const [card7, setCard7] = useState(() => initial.card7 && {
@@ -170,7 +172,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
     }
   }
 
-  function addBot() {
+  const addBot = useCallback(() => {
     setHub((current) => {
       if (current.players.length >= current.maxPlayers) return current;
       const botIndex = Array.from({ length: 5 }, (_, i) => i + 1)
@@ -180,11 +182,18 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       return { ...current, players: [...current.players, { id: crypto.randomUUID(), pseudo, botIndex, isBot: true,
         isHost: false, connected: true, connectionVersion: 1 }] };
     });
-  }
+  }, [theme]);
 
-  function removeBot(id: string) {
+  const removeBot = useCallback((id: string) => {
     setHub(current => ({ ...current, players: current.players.filter(player => player.id !== id || !player.isBot) }));
-  }
+  }, []);
+
+  useEffect(() => {
+    if (card7?.phase !== "results") return;
+    onManagement({ members: hub.players, botDifficulty: hub.botDifficulty,
+      onRemove: removeBot, onAddBot: hub.players.length < hub.maxPlayers ? addBot : undefined });
+    return () => onManagement(undefined);
+  }, [card7?.phase, hub.players, hub.maxPlayers, hub.botDifficulty, onManagement, addBot, removeBot]);
 
   function settingsForNext(options: HubOptions) {
     setHub((current) => applyOptions(current, options));
@@ -251,8 +260,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   }
 
   if (card7) return <Card7Table playSound={playSound} hub={hub} view={project(card7)} playerId={owner.id}
-    management={card7.phase === "results" ? { members: hub.players, botDifficulty: hub.botDifficulty,
-      onRemove: removeBot, onAddBot: hub.players.length < hub.maxPlayers ? addBot : undefined } : undefined} settings={<>{settings}{storageNotice}</>}
+    settings={<>{settings}{storageNotice}</>}
     onTogglePause={() => {
       if (hub.manualPause) {
         const elapsed = Date.now() - hub.manualPause.startedAt;

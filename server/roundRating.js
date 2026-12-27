@@ -235,4 +235,4 @@ async function creditTournamentRatings(tx, tournamentId, podium, at) {
   return rows;
 }
 
-module.exports = { calculateRatings, cleanRound, recordRatedRounds, creditTournamentRatings };
+module.exports = { calculateRatings, cleanRound, recordRatedRounds, creditTournamentRatings, repetitionFactor, MAX_RATING };

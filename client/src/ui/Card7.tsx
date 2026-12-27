@@ -2,18 +2,16 @@ import { TableToolbar, TablePause } from "./TableToolbar";
 import RoundResults from "./RoundResults";
 import LobbyChat from "./LobbyChat";
 import { HubInvitePanel, type FriendDirectory } from "./FriendsPanel";
-import type { HubManagementOptions } from "./HubManagement";
 import type { useHubPeers } from "../network/useHubPeers";
 import { useTableEmojis } from "../network/useTableEmojis";
 import { emojis } from "../../../shared/hubSocial.json";
-import { showsPanel } from "../../../shared/card7/engine";
+import { panelMs, sevenMs, showsPanel } from "../../../shared/card7/engine";
 import { durations, goals } from "../../../shared/card7/view";
-import RatingBadge from "./RatingBadge";
 import type { PlayGameSound } from "./useGameAudio";
 import { Card7Motion } from "./Card7Motion";
 import { useCard7Motion } from "./useCard7Motion";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, FlagTriangleRight, Heart, Shield } from "lucide-react";
+import { ArrowLeft, Crown, FlagTriangleRight, Heart, Shield } from "lucide-react";
 import type { Hub, HubOption } from "../../../shared/hubTypes";
 import { type Card, deck, score } from "../../../shared/card7/deck";
 import type { Card7View, Choice } from "../../../shared/card7/view";
@@ -61,8 +59,8 @@ function explanation(card: Card) {
 }
 
 export function Card7Table({ playSound, hub, view, playerId = "", settings, send, online = true, quit,
-  connected = true, peers, management, onTogglePause, onToggleOption, friendDirectory }: {
-  peers?: ReturnType<typeof useHubPeers>; connected?: boolean; management?: HubManagementOptions;
+  connected = true, peers, onTogglePause, onToggleOption, friendDirectory }: {
+  peers?: ReturnType<typeof useHubPeers>; connected?: boolean;
   onTogglePause?: () => void; onToggleOption: (option: HubOption) => void; friendDirectory?: FriendDirectory;
   playSound: PlayGameSound; hub: Hub; view: Card7View; playerId?: string; settings: ReactNode;
   send: (choice: Choice) => void; online?: boolean; quit: () => void;
@@ -71,6 +69,9 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const sequence = hub.gameNumber + "-" + view.version;
   const motion = useCard7Motion(sequence, view.motion);
   const ending = motion.batches.length > 0;
+  const moves = motion.batches.flatMap(batch => batch.moves);
+  const seven = moves.find(move => move.kind === "seven");
+  const champion = seven && players.find(player => player.id === seven.player);
   const at = view.motion?.at;
   const actor = decision && players[decision.seat];
   const paused = !!hub.hostPause || !!hub.manualPause || !connected;
@@ -91,14 +92,14 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
       playSound("deal");
     }
   }, [at, online, sequence, playSound, view.motion]);
-  const effects = new Set(motion.batches.flatMap(batch => batch.moves
-    .filter(showsPanel).map(move => {
-      const queued = view.effects.some(effect => effect.deferred.some(card => card.id === move.card.id));
-      return queued ? (move.card.kind === "four" ? "Quatre à la suite" : "Dernière") + " · En attente" : explanation(move.card);
-    })));
+  const effects = new Set(moves.filter(showsPanel).map(move => {
+    if (move.kind === "out" || move.kind === "seven") return;
+    if (move.kind === "save") return name(move.player) + " · Seconde chance utilisée";
+    const queued = view.effects.some(effect => effect.deferred.some(card => card.id === move.card.id));
+    return queued ? (move.card.kind === "four" ? "Quatre à la suite" : "Dernière") + " · En attente" : explanation(move.card);
+  }));
   effects.delete(undefined);
-  const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
-    actor ? name(actor.id) + " joue" : "";
+  const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending && mine ? "Choisis une cible" : "";
   const [now, tick] = useState(() => performance.now());
   useEffect(() => {
     const timer = setInterval(() => tick(performance.now()), 250);
@@ -121,7 +122,8 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   if (phase !== "playing" && !ending) {
     const remaining = Math.max(0, (view.nextAt ?? 0) - serverNow());
     const canEdit = host && !paused && !view.saving;
-    const canStart = !paused && !view.saving && !hub.seatingFriends && hub.players.length >= 2 &&
+    const soloContinuation = online && phase === "results" && host && hub.players.length === 1;
+    const canStart = !paused && !view.saving && !hub.seatingFriends && (hub.players.length >= 2 || soloContinuation) &&
       hub.players.every(p => !p.waitingForBot && (p.connected || p.isBot));
     const showStart = phase === "results" && (host || (indexOfSelf >= 0 && !remaining));
     const rows = phase === "abandoned" ? [] : view.results ?? [];
@@ -135,15 +137,12 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
       })),
       renderHand(id: string) {
         const seat = players.find(p => p.id === id);
-        return <>
-          {seat && <HandCards player={seat} />}
-          {rows.find(row => row.id === id)?.bonus && <small>+15</small>}
-        </>;
+        return seat && <HandCards player={seat} />;
       },
     };
     return <RoundResults key={sequence} optionRules={{ card7: true, rankingLocked: !hub.tracked }} gameUiVersion={2} playerId={playerId} result={result}
       members={new Map(hub.players.map(p => [p.id,p]))} settings={<>{invitations}{settings}</>} chat={chat}
-      management={canEdit ? management : undefined} roundNumber={view.round} isHost={host}
+      roundNumber={view.round} isHost={host}
       isUnranked={hub.isUnranked} remaining={remaining} waitingForNextRound={indexOfSelf < 0}
       ratingDeltas={!hub.isUnranked && hub.roundRating?.number === view.round ? Object.fromEntries(
         Object.entries(hub.roundRating.deltas).filter(([id]) => (member(id)?.ratingAt ?? 0) <= serverNow())) : undefined}
@@ -158,11 +157,11 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
       }}
       onToggleOption={canEdit ? onToggleOption : undefined} thresholds={goals}
       canStartNext={showStart && canStart} showStartNext={showStart} startNext={() => send("next")}
-      onLeave={quit} soloContinuation={false} gameFinished={phase === "finished"} canRestart={canEdit && canStart}
+      onLeave={quit} soloContinuation={soloContinuation} gameFinished={phase === "finished"} canRestart={canEdit && canStart}
       onRestart={threshold => send({ replay: goals.find(goal => goal === threshold) ?? 200 })} />;
   }
   const resume = hub.manualPause?.resumeAt;
-  return <main className="game-screen table-screen c7-screen">
+  return <main className="game-screen table-screen c7-screen" inert={!!champion}>
     <section className="c7-table" aria-label="Table Card7">
       <div className="c7-board">
         {players.map((player, index) => {
@@ -192,13 +191,14 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
               initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
             <span className="c7-name">
               <b>{name(player.id)}</b> · <strong>{player.total} pts</strong>
-              {info?.rating !== undefined && <RatingBadge className="c7-rn" rating={info.rating} ratingAt={info.ratingAt} showLabel />}
+              {moves.some(move => move.kind === "out" && move.player === player.id) &&
+                <span className="c7-stamp" role="status" style={{ animationDuration: panelMs + "ms" }}>ÉLIMINÉ</span>}
             </span>
             <span className="c7-hand" data-count={Math.min(7, count)} data-full={count > 7 || undefined}>
               <HandCards player={player} />
               {queued.map(card => <span className="c7-queued" key={card.id} aria-label="Action en attente"><Face card={card} /></span>)}
             </span>
-            <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "Éliminé" :
+            <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "0 pt" :
               (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards).points + " pts"}</span>
           </button>;
         })}
@@ -206,20 +206,32 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           <div>Pioche<Face /><b>{view.count}</b></div>
           <div>Défausse{view.discard ?
             <Face card={view.discard} /> : <span className="c7-card c7-empty" />}</div>
+          {!champion && effects.size > 0 && <aside className="c7-effect" role="status">
+            {Array.from(effects, text => <div key={text}>{text}</div>)}
+          </aside>}
         </div>
         <div className="c7-actions">
           {mine && !pending ? <>
-            <button className="c7-draw" onClick={() => send("draw")}>Piocher</button>
             <button className="c7-stop" disabled={decision?.forced || actor.drawn === false} onClick={() => send("stop")}>Stop</button>
-          </> : <span role="status">{status}</span>}
+            <button className="c7-draw" onClick={() => send("draw")}>Piocher</button>
+          </> : status && <span role="status">{status}</span>}
         </div>
       </div>
-      <Card7Motion {...motion} online={online} name={name} face={card => <Face card={card} />}>
-          {effects.size > 0 && <aside className="c7-effect" role="status">
-            {Array.from(effects, text => <div key={text}>{text}</div>)}
-          </aside>}
-      </Card7Motion>
-        {guide && !paused && <aside id={guideId} className="c7-guide">
+      <Card7Motion {...motion} online={online} face={card => <Face card={card} />} />
+      {champion && <div className="c7-celebration" style={{ animationDuration: sevenMs + "ms" }}>
+        <div className="c7-burst">
+          {Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: (i * 51 + 4) % 98 + "%",
+            top: (i * 23 + 4) % 143 - 16 + "%", fontSize: (i * 7) % 13 + 6 }}>✦</i>)}
+          <span><Crown size={32} /></span>
+          <strong>7 d’or</strong>
+          <b>{name(champion.id)} · {score(champion.cards).points} points</b>
+          <div className="c7-fan">{champion.cards.filter(c => c.kind === "number").map((card,i) =>
+            <div key={card.id} style={{ transform: "translateY(" + Math.abs(i-3)*3 + "px) rotate(" + (i-3)*5 + "deg)" }}>
+              <Face card={card} />
+            </div>)}</div>
+        </div>
+      </div>}
+        {guide && !paused && !champion && <aside id={guideId} className="c7-guide">
           <button onClick={() => setGuideRound(undefined)}>Fermer</button>
           {faces.filter(c => c.kind !== "number" && (c.kind !== "minus" || c.value === 2)).map(card =>
             <p key={card.id}><Face card={card}/>{explanation(card)}</p>)}

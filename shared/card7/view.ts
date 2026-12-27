@@ -1,9 +1,9 @@
 import { botChoice } from "./bot.ts";
-import { leave, nextRound, play, start, targets, type Game } from "./engine.ts";
+import { goals, leave, nextRound, play, start, targets, type Game } from "./engine.ts";
 import type { Hub } from "../hubTypes.ts";
 
 export const durations = [15, 30, 45, 60] as const;
-export const goals = [100, 200, 300] as const;
+export { goals };
 
 export function createCard7(hub: Hub, now: number) {
   return start(hub.players.map(player => player.id), now, Math.random, {

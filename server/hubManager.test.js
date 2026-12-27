@@ -626,3 +626,15 @@ test("Card7 : seul l’hôte gère les bots au hub et entre les manches", () => 
   assert.ok(addHubBot("host7", hub.id));
   assert.notEqual(hub.players.at(-1).id, bot.id);
 });
+
+test("Card7 crée les tables suivies en mode classé et limite les seuils aux dix paliers", () => {
+  const { hub } = createHub("card7-rn", "Alix", undefined, true, undefined, undefined, { gameId: "card7" });
+  assert.equal(!!hub.isUnranked, false);
+  assert.equal(hub.endThreshold, 200);
+  for (let threshold = 100; threshold <= 1000; threshold += 100) {
+    assert.equal(updateHubSettings("card7-rn", {endThreshold:threshold}).endThreshold,threshold);
+  }
+  for (const threshold of [0,150,1100,null]) {
+    assert.equal(updateHubSettings("card7-rn", {endThreshold:threshold}),null);
+  }
+});
