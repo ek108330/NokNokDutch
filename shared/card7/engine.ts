@@ -16,7 +16,7 @@ type Player = {
 };
 export type Move = {
   source?: string;
-  kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "save" | "out" | "seven";
+  kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "save" | "out" | "seven" | "straight";
   player: string;
   card: Card;
 };
@@ -82,7 +82,7 @@ export const sevenMs = 2400;
 export const staggerMs = 570;
 
 export function showsPanel(move: Move) {
-  return move.kind === "out" || move.kind === "seven" ||
+  return move.kind === "out" || move.kind === "seven" || move.kind === "straight" ||
     (move.kind !== "discard" && ["chance", "last", "four"].includes(move.card.kind));
 }
 
@@ -124,11 +124,16 @@ function clearStack(game: Game) {
   game.stack = [];
 }
 
+function announceStraight(game: Game, seat: number) {
+  const { cards } = game.players[seat];
+  if (score(cards).straight) move(game, "straight", seat, cards.find(card => card.kind === "number")!);
+}
+
 function finishRound(game: Game) {
   clearStack(game);
   game.decision = null;
   const results = game.players.map(player => {
-    const { points, bonus } = score(player.cards, player.status === "out" || player.status === "left");
+    const { points, bonus } = score(player.cards, player.status === "out" || player.status === "left", player.status === "stopped");
     player.total += points;
     return { voluntary: !!player.voluntary, six: player.status === "stopped" && player.cards.filter(c => c.kind === "number").length === 6,
       stats: player.stats, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
@@ -155,6 +160,7 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
       player.cards.push(card);
       if (score(player.cards).bonus) {
         move(game, "seven", seat, card);
+        announceStraight(game, seat);
         finishRound(game);
       }
     } else if (chance) {
@@ -225,6 +231,7 @@ function resolve(game: Game, now: number, random: () => number) {
     }
     if (task.action === "stop") {
       player.status = "stopped";
+      announceStraight(game, task.seat);
       continue;
     }
     if (!game.stock.length) refill(game, random);

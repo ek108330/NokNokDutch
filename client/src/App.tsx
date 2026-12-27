@@ -1,5 +1,8 @@
 import { Card7Progress } from "./ui/Card7Progress";
 import { Card7Table } from "./ui/Card7";
+import TableRecap from "./ui/TableRecap";
+import { TableSessionContext, useTableSession } from "./ui/useTableSession";
+import type { TableMatch } from "../../shared/tableSession";
 import "./ui/Card7.css";
 import { tournamentNotifications } from "../../shared/tournamentNotifications";
 
@@ -147,6 +150,9 @@ function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineModePending, setOfflineModePending] = useState(false);
   const [offlineTable, setOfflineTable] = useState<OfflineTable>();
+  const { enter: enterVisit, report, recap, setRecap, finish: finishVisit } =
+    useTableSession(currentHub ?? offlineTable?.hub, !!offlineTable);
+  const [recapArchive, setRecapArchive] = useState<string>();
   const [offlineManagement, setOfflineManagement] = useState<HubManagementOptions>();
   const [legacyOffline, setLegacyOffline] = useState(false);
   const offlineEndGame = useRef<(() => Promise<boolean>) | null>(null);
@@ -225,14 +231,14 @@ function App() {
   const needsGuest = !!accountSession && !account && guestAccess;
   const waitingForAccount = onlineSignal && !serverUnavailable && !accountSession && !sessionNotice && !session && !currentHub;
   const signInEntry = path === "/" && !account && !guestAccess && accountSession?.enabled === true;
-  const homeEntry = path === "/" && !currentHub && !offlineTable &&
+  const homeEntry = path === "/" && !currentHub && !offlineTable && !recap &&
     (!signInEntry || !onlineSignal || serverUnavailable) && !waitingForAccount;
   const showAccountShortcuts = accountSession?.enabled ?? offlineAvailable;
   const { hubs, preview: previewHub, setPreviewId: setPreviewHubId } = useHubDirectory(homeEntry && !session && !offlineMode);
   const homeIdentity = account ?? guest;
   const guestPresenceToken = account ? undefined : guest?.token;
   const friends = useFriends(account?.id);
-  const rewards = useRewards(account?.id, !showTutorial && !currentHub?.gameStarted &&
+  const rewards = useRewards(account?.id, !showTutorial && !recap && !currentHub?.gameStarted &&
     !(path === tournamentPath && tournamentAudio), visibleScoreRound, playSound);
   const showScoreRound = useCallback((number: number | null) => {
     setScoreRound(activeMatchId && number !== null ? { matchId: activeMatchId, number } : null);
@@ -406,6 +412,7 @@ function App() {
     };
     const onAndroidBack = (event: Event) => {
       event.preventDefault();
+      if (pathRef.current === "/") setRecap(null);
       const departure = leaveTableDialog.current;
       if (departure?.open) {
         if (departure.dispatchEvent(new Event("cancel", { cancelable: true }))) departure.close();
@@ -443,7 +450,7 @@ function App() {
       window.removeEventListener("popstate", onHistory);
       window.removeEventListener("ficodutch:back", onAndroidBack);
     };
-  }, []);
+  }, [setRecap]);
 
   useEffect(() => {
     if (!needsGuest) return;
@@ -704,6 +711,10 @@ function App() {
     function acceptMembership({ hub, session }: HubMembership, serverTime: number) {
       syncServerClock(serverTime);
       if (sessionRef.current && sessionRef.current.hubId !== hub.id) clearTable();
+      if (!sessionRef.current) {
+        enterVisit(hub.id, session.playerId, hub.gameNumber, hub.resultsRound);
+        setRecapArchive(undefined);
+      }
       const match = hub.gameStarted && hub.tracked && hub.gameId !== "card7" ? `${hub.id}:${hub.gameNumber}` : undefined;
       if (match && !hub.players.find(({ id }) => id === session.playerId)?.accountId) rememberGuestMatch(match, session.token);
       storeSession({ ...session, matchId: match });
@@ -761,7 +772,7 @@ function App() {
 
     function onHubClosed({ hubId, successor, deleted }: HubClosed) {
       const current = hubRef.current;
-      if (current?.id !== hubId || !readyRef.current) return;
+      if (current?.id !== hubId || !readyRef.current || leaving.current) return;
       const saved = sessionRef.current;
       clearTable();
       if (socket.connected) storeReady(true);
@@ -839,6 +850,13 @@ function App() {
       if (sessionRef.current?.hubId !== hubId) return;
       const saved = sessionRef.current;
       const guest = !hubRef.current?.players.find(({ id }) => id === saved.playerId)?.accountId;
+      if (leaving.current) {
+        if (matchId) {
+          if (guest) rememberGuestMatch(matchId, saved.token);
+          setRecapArchive(tableSummary ? tableSummaryPath(matchId) : matchPath(matchId));
+        }
+        return;
+      }
       clearTable();
       if (matchId) {
         if (guest) rememberGuestMatch(matchId, saved.token);
@@ -899,7 +917,7 @@ function App() {
       window.clearTimeout(resumeRetry);
       disconnectFromServer();
     };
-  }, [clearTable, navigate, selectGame, setPreviewHubId, storeHostRound, storeHub, storeReady, storeSession]);
+  }, [clearTable, enterVisit, navigate, selectGame, setPreviewHubId, storeHostRound, storeHub, storeReady, storeSession]);
 
   useEffect(() => {
     if (!networkReady || !currentHub?.hostPause || currentHub.hostId !== playerId ||
@@ -1127,14 +1145,22 @@ function App() {
       const backup = activeHost && round && peerBackupEnabled && hub.players.some(({ id, connected, isBot }) => id !== hub.hostId && connected && !isBot)
         ? await createBackup(round, pausedAt.current ?? undefined).catch(() => undefined) : undefined;
       if (!socket.connected || hubRef.current?.id !== hub.id || hubRef.current.gameNumber !== hub.gameNumber) return false;
-      const accepted = await socket.timeout(8_000).emitWithAck("hub:leave", {
+      const id = sessionRef.current?.playerId;
+      if (!id) return false;
+      setRecapArchive(undefined);
+      const matches = await new Promise<TableMatch[] | null>((resolve, reject) => socket.timeout(8_000).emit("hub:leave", {
         hubId: hub.id,
         gameNumber: hub.gameNumber,
         backup,
         ...(activeHost && round?.state.journal && matchClosure(round, hub, "interrupted")),
-      });
-      if (accepted && hubRef.current?.id === hub.id) clearTable();
-      return accepted === true || hubRef.current?.id !== hub.id;
+      }, (error: Error | null, accepted: boolean, server?: TableMatch[]) => {
+        if (error) reject(error);
+        else resolve(accepted ? server ?? [] : null);
+      }));
+      if (matches && hubRef.current?.id === hub.id) clearTable();
+      if (!matches && hubRef.current?.id === hub.id) return false;
+      finishVisit(hub.id, id, hub.gameStarted, matches ?? []);
+      return true;
     } catch {
       return hubRef.current?.id !== hub.id;
     } finally {
@@ -1212,6 +1238,8 @@ function App() {
   }
 
   function renderScreen() {
+    if (recap) return <TableRecap matches={recap} onHome={() => { setRecap(null); navigate("/"); }}
+      onArchive={recapArchive ? () => { setRecap(null); navigate(recapArchive); } : undefined} />;
     if (accountSession?.tournamentPilot && !account && onlineSignal && !serverUnavailable) {
       return <TournamentPilotSignIn onSignIn={(next) => {
         changeAccount(next);
@@ -1219,7 +1247,12 @@ function App() {
       }} />;
     }
     if (path === "/" && offlineTable) return deferScreen(<OfflineHub initial={offlineTable} online={networkReady}
-      onClose={() => { setOfflineTable(undefined); setOfflineScene("menu"); }} onScene={setOfflineScene}
+      onClose={() => {
+        setRecapArchive(undefined);
+        finishVisit(offlineTable.hub.id, offlineTable.owner.id, offlineScene !== "menu");
+        setOfflineTable(undefined);
+        setOfflineScene("menu");
+      }} onScene={setOfflineScene}
       playSound={playSound} playCue={playCue} vibrate={vibrate} settings={settings} navigate={navigate} publish={publishOffline}
       onManagement={setOfflineManagement} onLegacyGame={setLegacyOffline} endGameRef={offlineEndGame} onPersonalStats={setPersonalStats} onRequestLeave={requestTableDeparture} />);
     if (path === tournamentPath) {
@@ -1517,11 +1550,13 @@ function App() {
     <PersonalThemeContext.Provider value={theme}>
       <AvatarOwnerContext.Provider value={accountForEditor?.id}>
       <TournamentMedalContext.Provider value={card7 ? {} : tournamentData?.medals ?? {}}>
-      <div className="screen-content" data-cardz-game={card7 ? "card7" : "dutch"} hidden={showTutorial}>{renderScreen()}</div>
+      <TableSessionContext.Provider value={path === "/" && (currentHub || offlineTable) ? report : null}>
+        <div className="screen-content" data-cardz-game={card7 ? "card7" : "dutch"} hidden={showTutorial}>{renderScreen()}</div>
+      </TableSessionContext.Provider>
       {!card7 && rewards.toast && <RewardUnlocked badge={rewards.toast} />}
       {showTutorial && deferScreen(<TutorialScreen key={path} section={routeId(path, `${tutorialPath}/`)} navigate={navigate}
         playSound={playSound} completed={tutorialProgress} onChapterComplete={recordTutorialChapter} />)}
-      <FriendHubInvitations available={!!account && networkReady && !offlineMode && !offlineTable && !tournamentData?.active && !(currentHub?.gameStarted && !currentHub.gameFinished)}
+      <FriendHubInvitations available={!recap && !!account && networkReady && !offlineMode && !offlineTable && !tournamentData?.active && !(currentHub?.gameStarted && !currentHub.gameFinished)}
         onJoin={() => navigate("/")} />
       {currentHub && games.length > 1 && <HomeGames dialog={gamesDialog} selected={game.id} onSelect={changeHubGame} />}
       <GameSettings onGames={games.length > 1 && currentHub && currentHub.hostId === playerId && networkReady &&

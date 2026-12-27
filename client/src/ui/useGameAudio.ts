@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type FeedbackKind = "draw" | "discard" | "power" | "reaction";
 type GameSound = FeedbackKind | "click" | "tap" | "slide" | "flip" | "select" | "swap" | "gift" | "penalty" |
-  "deal" | "emoji" | "dutch" | "turn" | "reward";
+  "deal" | "emoji" | "dutch" | "turn" | "reward" |
+  "card7-out" | "card7-action" | "card7-malus" | "card7-seven" | "card7-straight";
 export type PlayGameSound = (sound: GameSound) => void;
 export type MusicScene = "menu" | "game" | "score";
 
@@ -38,7 +39,10 @@ const silentAudio = "data:audio/wav;base64,UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AA
 const musicFadeSeconds = 0.3;
 const maximumMusicGain = 0.5;
 type Tone = readonly [from: number, to: number, seconds: number, peak: number];
-const tones: Record<Exclude<GameSound, "dutch" | "reward">, Tone> = {
+const tones: Record<Exclude<GameSound, "dutch" | "reward" | "card7-seven" | "card7-straight">, Tone> = {
+  "card7-out": [385, 54, 0.58, 0.24],
+  "card7-action": [315, 1240, 0.24, 0.16],
+  "card7-malus": [730, 275, 0.27, 0.15],
   draw: [360, 490, 0.17, 0.16],
   discard: [295, 180, 0.16, 0.17],
   power: [480, 720, 0.21, 0.16],
@@ -132,6 +136,14 @@ function playEffect(state: ReturnType<typeof createAudio>, kind: GameSound) {
   const { context, effectsGain, foreground } = state;
   if (!foreground || document.hidden || context.state !== "running" || effectsGain.gain.value === 0) return;
   if (kind === "dutch") playTrumpet(context, effectsGain);
+  else if (kind === "card7-seven") {
+    playTone(context, effectsGain, [870, 880, 0.91, 0.11]);
+    playTone(context, effectsGain, [1750, 1760, 0.68, 0.056], 0.065);
+    playTone(context, effectsGain, [2620, 2640, 0.46, 0.032], 0.14);
+  } else if (kind === "card7-straight") {
+    playTone(context, effectsGain, [620, 830, 0.16, 0.12], 0.08);
+    playTone(context, effectsGain, [935, 1510, 0.33, 0.13], 0.22);
+  }
   else if (kind === "reward") {
     playTone(context, effectsGain, [698.46, 698.46, 0.18, 0.066]);
     playTone(context, effectsGain, [932.33, 932.33, 0.18, 0.064], 0.09);

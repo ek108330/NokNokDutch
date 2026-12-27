@@ -70,6 +70,7 @@ const ratingFor = (id, gameId) => (gameId === "card7" ? card7Store : matchStore)
 const card7 = require("./card7").card7Tables(getHub, broadcastHubs, data => card7Store.record(data),
   hub => withHubSeats(hub, () => replaceWaitingBots(hub)).then(broadcastHubs).catch(error => console.error("Placement Card7", error.name)));
 const tracksMatches = (hub) => !!matchStore && !!hub?.tracked && hub.gameId !== "card7";
+const { recordTableRound, personalMatches } = require("./tableSession");
 let accountDatabase;
 const closing = new Set();
 const finishing = new WeakMap();
@@ -443,6 +444,8 @@ function onEngineChanged(hub, previous, state) {
     broadcastHubs();
   }
   if (state.phase !== "results" || previous.phase === "results") return;
+  recordTableRound(hub, state.roundNumber, new Map(state.players.filter(p => !p.hasLeft)
+    .map(p => [p.id, p.roundScore])), state.result.winnerIds, state.result.gameWinnerIds);
   announceRoundResult(hub, hostSocketId, state.roundNumber);
   const finished = state.result.gameWinnerIds.length > 0;
   const saved = (async () => {
@@ -1723,7 +1726,7 @@ io.on("connection", (socket) => {
     if (current?.player.isHost && current.hub.gameStarted && !current.hub.gameFinished) {
       try {
         const accepted = await departHost(socket, current, request, true);
-        if (typeof acknowledge === "function") acknowledge(accepted);
+        if (typeof acknowledge === "function") acknowledge(accepted, accepted ? personalMatches(current.player) : undefined);
       } catch (error) {
         socketError(socket, error, acknowledge);
       }
@@ -1739,7 +1742,7 @@ io.on("connection", (socket) => {
       broadcastHubs();
       console.log("Joueur sorti de son Hub :", socket.id);
     }
-    if (typeof acknowledge === "function") acknowledge(!!result);
+    if (typeof acknowledge === "function") acknowledge(!!result, result ? personalMatches(current.player) : undefined);
   });
 
   onEvent("disconnect", () => {

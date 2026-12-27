@@ -18,6 +18,7 @@ import EndThresholdSetting from "./EndThresholdSetting";
 import HubOptionTiles from "./HubOptionTiles";
 import { RoundRewards } from "./RewardBadge";
 import { TournamentMedal } from "./TournamentTiles";
+import { useTableMatch } from "./useTableSession";
 
 type ScoreRow = RoundResultView["players"][number];
 type ScoreSheet = Pick<RoundResultView, "winnerIds" | "gameWinnerIds" | "endThreshold" | "departed"> &
@@ -40,6 +41,7 @@ type Props<Key extends string | number = string> = {
   chat?: ReactNode;
   rewards?: RewardBadge[];
   roundNumber: number;
+  gameNumber: number;
   ratingDeltas?: Record<string, number>;
   isUnranked?: true;
   anonymousProfiles?: AnonymousProfiles;
@@ -174,7 +176,7 @@ export default function RoundResults<Key extends string | number>({
   variants, proposals = [], thresholds, onThresholdChange, optionRules,
   result, members, management, settings, chat, rewards, roundNumber, ratingDeltas, isUnranked, anonymousProfiles, remaining, waitingForNextRound, isHost, canEditVariants,
   options, hostHasAccount, onToggleOption, canStartNext, showStartNext, waitingNotice, countdown,
-  playerId, gameUiVersion, proposalPlayerName,
+  playerId, gameNumber, gameUiVersion, proposalPlayerName,
   proposeVariant, toggleVariant, startNext,
   onRestart, onInterrupt, onLeave, soloContinuation, canRestart, gameFinished,
 }: Props<Key>) {
@@ -186,6 +188,11 @@ export default function RoundResults<Key extends string | number>({
   const [nextEndThreshold, setNextEndThreshold] = useState(result.endThreshold);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const isFinal = result.gameWinnerIds.length > 0;
+  const ownRound = result.players.find(row => row.id === playerId);
+  useTableMatch(playerId, gameNumber, !!ownRound && !waitingForNextRound, ownRound && {
+    number: roundNumber, points: ownRound.roundScore, roundWon: result.winnerIds.includes(playerId),
+    finished: isFinal, won: result.gameWinnerIds.includes(playerId),
+  });
   const champions = optionRules?.card7 && isFinal ? result.players.filter(p => result.gameWinnerIds.includes(p.id)) : [];
   const leave = (isHost || soloContinuation) && onLeave;
   const variantsDisabled = isHost ? !canEditVariants : !proposeVariant;
@@ -213,7 +220,10 @@ export default function RoundResults<Key extends string | number>({
           {countdown !== undefined && <p className="result-countdown" aria-hidden="true">
             {startLabel} <strong>{startSeconds}</strong>
           </p>}
-          <div className="result-tools">{isUnranked && <span className="result-ranking-mode">Partie non classée</span>}{settings}</div>
+          <div className="result-tools">
+            {optionRules?.card7 && <span className="c7-goal">Objectif {result.endThreshold} pts</span>}
+            {isUnranked && <span className="result-ranking-mode">Partie non classée</span>}{settings}
+          </div>
           {champions.length > 0 && <section className="c7-champions" aria-label="Victoire finale">
             <Trophy aria-hidden="true" size={24} />
             <div><strong>{champions.length === 1 ? "Victoire" : "Victoire partagée"}</strong>

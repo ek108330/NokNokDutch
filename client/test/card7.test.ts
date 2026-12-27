@@ -61,6 +61,42 @@ test("Card7 : composition et priorités de calcul", () => {
   assert.equal(score(example, true).points, 0);
 });
 
+test("Card7 : la suite porte sur tous les numéros, après les malus et avant le 7 d’or", () => {
+  const examples: [Face[], number, number][] = [
+    [[2,4,3],4,13], [[5,6,7,-4],7,21], [[8,9],0,17], [[2,3,5],0,10],
+    [[1,2,3,4,5,6,7],14,57], [[6,7,8,9,10,11,12],31,109],
+    [[2,0,"chance",1],1,4], [[4,3,5,"half",-2],2,6], [[2,3,4,6],0,15],
+    [[1,2,3,-10],0,0], [[2,3,4,4],0,13],
+  ];
+  for (const [faces, bonus, points] of examples) {
+    const cards = setup([faces,[]], []).players[0].cards;
+    assert.equal(score(cards).straightBonus,bonus);
+    assert.equal(score(cards).points,points);
+    assert.equal(score(cards,true).points,0);
+    assert.equal(score(cards,true).straight,false);
+  }
+});
+
+test("Card7 : la suite se déclenche une seule fois à la sécurisation", () => {
+  for (const action of ["stop","timeout"] as const) {
+    const game = setup([[4,2,3],[9]],[]);
+    assert.equal(score(game.players[0].cards,false,false).points,9);
+    act(game,action);
+    assert.deepEqual(project(game).motion?.moves.map(m => m.kind),["straight"]);
+    act(game,"stop");
+    assert.equal(game.history[0][0].points,13);
+    assert.equal(game.motion?.moves.length,0);
+  }
+  const last = setup([[8],[5,7,-4]],["last",6]);
+  act(last,"draw"); act(last,1); act(last,"timeout");
+  assert.deepEqual(last.motion?.moves.map(m => m.kind),["draw","straight"]);
+  act(last,"stop");
+  assert.equal(last.history[0][1].points,21);
+  const out = setup([[2,3,4],[8]],[4]);
+  act(out,"draw"); act(out,"stop");
+  assert.equal(out.history[0][0].points,0);
+});
+
 test("Card7 : première pioche manuelle et arrêt forcé", () => {
   const game = setup([[3], [4], [5]], []);
   act(game, "stop");
@@ -164,7 +200,7 @@ test("Card7 : cible aléatoire, refus des commandes périmées, Stop automatique
 test("Card7 : sept numéros pendant ×4, victoire partagée et fin immédiate", () => {
   const game = setup([[12], [0, 1, 2, 3, 4, 5]], ["four", "last", 6, 8]);
   game.players[0].total = 188;
-  game.players[1].total = 164;
+  game.players[1].total = 154; // 21 + 10 pour la suite + 15 pour le 7 d’or.
   act(game, "draw");
   act(game, 1);
   act(game, "draw");
@@ -303,9 +339,10 @@ test("Card7 diffuse les effets imbriqués dans l’ordre sans confondre protecti
   assert.deepEqual(game.motion?.moves.map(m => m.kind), ["draw","out"]);
   assert.ok(game.motion?.moves.every(m => m.player === "1"));
   assert.equal(project(game).players[1].eliminationCard?.value, 5);
-  const win = setup([[1,2,3,4,5,6],[9]], [7]);
+  const win = setup([[1,2,3,4,5,6],[9,10,11]], [7]);
   act(win,"draw");
-  assert.deepEqual(win.motion?.moves.map(m => m.kind), ["draw","seven"]);
+  assert.deepEqual(win.motion?.moves.map(m => m.kind), ["draw","seven","straight"]);
+  assert.deepEqual(win.history[0].map(r => r.points),[57,30]);
   assert.equal(win.history[0][0].bonus, true);
 });
 

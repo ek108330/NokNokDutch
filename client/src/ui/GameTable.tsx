@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { Crown, Megaphone, WifiOff } from "lucide-react";
+import { Megaphone, WifiOff } from "lucide-react";
+import LeaderCrown from "./LeaderCrown";
 import { emojis as emojiChoices } from "../../../shared/hubSocial.json";
 import type { HubPlayer } from "../../../shared/hubTypes";
 import { GAME_CONFIG } from "../config/gameConfig";
@@ -290,11 +291,7 @@ export default function GameTable({
                   <span className="player-name-text">
                     {name}
                     {!anonymous && <TournamentMedal accountId={member?.accountId} />}
-                    {!anonymous && leaderIds?.includes(player.id) && (
-                      <span className="leader-crown" role="img" aria-label="En tête du classement" title="En tête du classement">
-                        <Crown size={13} aria-hidden="true" />
-                      </span>
-                    )}
+                    {!anonymous && leaderIds?.includes(player.id) && <LeaderCrown />}
                   </span>
                   {giveToPlayer && (
                     <button type="button" className="gift-recipient-name" aria-label={`Donner une carte à ${pseudo}`}

@@ -25,6 +25,7 @@ import type { PlayAudioCue, PlayGameSound } from "./useGameAudio";
 import type { PlayHaptic } from "./useGameHaptics";
 import { TurnPanel, TurnPiles } from "./TurnControls";
 import RoundResults from "./RoundResults";
+import { useTableMatch } from "./useTableSession";
 import PerimeterClock from "./PerimeterClock";
 import { CardBackMark } from "./PlayingCard";
 import { tablePlayerName } from "./playerAvatarConfig";
@@ -132,6 +133,7 @@ export default function RoundScreen({
   const latency = useNetworkLatency(connected && !practice && !!phase && phase !== "results");
   const roundNumber = scene?.roundNumber ?? 0;
   const score = scene?.personalScore;
+  useTableMatch(playerId, gameNumber, !!score && !spectating && phase !== "results");
   const summary = score && !spectating
     ? `Bilan provisoire · Manche ${roundNumber} · ${score.total} pts · Rang ${score.rank}/${scene.playerIds.length}`
     : "";
@@ -398,7 +400,7 @@ export default function RoundScreen({
       );
     }
     return <>
-      <RoundResults gameUiVersion={gameUiVersion}
+      <RoundResults gameUiVersion={gameUiVersion} gameNumber={gameNumber}
         key={roundNumber}
         result={scene.result}
         variants={(Object.keys(VARIANT_LABELS) as (keyof GameVariants)[]).map(key =>

@@ -17,6 +17,8 @@ import { type Card, deck, score } from "../../../shared/card7/deck";
 import type { Card7View, Choice } from "../../../shared/card7/view";
 import { serverNow } from "../network/serverClock";
 import PlayerAvatar from "./PlayerAvatar";
+import LeaderCrown from "./LeaderCrown";
+import { useTableMatch } from "./useTableSession";
 
 function Face({ card, elimination }: { card?: Card; elimination?: boolean }) {
   if (!card) return <span className="c7-card" data-kind="back"><b>7</b></span>;
@@ -72,11 +74,18 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const moves = motion.batches.flatMap(batch => batch.moves);
   const seven = moves.find(move => move.kind === "seven");
   const champion = seven && players.find(player => player.id === seven.player);
+  const straights = new Set(moves.filter(move => move.kind === "straight").map(move => move.player));
+  const topScore = view.round > 1 ? Math.max(...players.filter(p => p.status !== "left").map(p => p.total)) : undefined;
   const at = view.motion?.at;
   const actor = decision && players[decision.seat];
   const paused = !!hub.hostPause || !!hub.manualPause || !connected;
   const mine = !!actor && actor.id === playerId && !paused;
   const indexOfSelf = players.findIndex(player => player.id === playerId);
+  // The settings menu can be opened during a final animation, before RoundResults mounts.
+  const personal = ending && phase !== "abandoned" && view.results?.find(row => row.id === playerId && row.status !== "left");
+  useTableMatch(playerId, hub.gameNumber, (phase === "playing" || ending) && indexOfSelf >= 0 && players[indexOfSelf].status !== "left",
+    personal ? { number: view.round, points: personal.points, roundWon: view.roundWinners.includes(playerId),
+      finished: phase === "finished", won: view.winners.includes(playerId) } : undefined);
   const self = Math.max(0, indexOfSelf);
   const member = (id: string) => hub.players.find(player => player.id === id);
   const name = (id: string) => member(id)?.pseudo ?? "Parti";
@@ -86,14 +95,19 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   useEffect(() => {
     if (!at) return;
     const age = (online ? serverNow() : Date.now()) - at;
-    if (sounded.current !== sequence && age < 2000 &&
-        view.motion?.moves.some(m => ["draw","reveal","deal"].includes(m.kind))) {
-      sounded.current = sequence;
-      playSound("deal");
+    if (sounded.current === sequence || age >= panelMs || !view.motion) return;
+    sounded.current = sequence;
+    for (const { kind, card } of view.motion.moves) {
+      if (kind === "assign") playSound(card.kind === "minus" || card.kind === "half" ? "card7-malus" : "card7-action");
+      else if (kind === "save") playSound("card7-action");
+      else if (kind === "out") playSound("card7-out");
+      else if (kind === "seven") playSound("card7-seven");
+      else if (kind === "straight") playSound("card7-straight");
+      else if (kind === "draw" || kind === "reveal" || kind === "deal") playSound("deal");
     }
   }, [at, online, sequence, playSound, view.motion]);
   const effects = new Set(moves.filter(showsPanel).map(move => {
-    if (move.kind === "out" || move.kind === "seven") return;
+    if (move.kind === "out" || move.kind === "seven" || move.kind === "straight") return;
     if (move.kind === "save") return name(move.player) + " · Seconde chance utilisée";
     const queued = view.effects.some(effect => effect.deferred.some(card => card.id === move.card.id));
     return queued ? (move.card.kind === "four" ? "Quatre à la suite" : "Dernière") + " · En attente" : explanation(move.card);
@@ -140,7 +154,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
         return seat && <HandCards player={seat} />;
       },
     };
-    return <RoundResults key={sequence} optionRules={{ card7: true, rankingLocked: !hub.tracked }} gameUiVersion={2} playerId={playerId} result={result}
+    return <RoundResults key={sequence} gameNumber={hub.gameNumber} optionRules={{ card7: true, rankingLocked: !hub.tracked }} gameUiVersion={2} playerId={playerId} result={result}
       members={new Map(hub.players.map(p => [p.id,p]))} settings={<>{invitations}{settings}</>} chat={chat}
       roundNumber={view.round} isHost={host}
       isUnranked={hub.isUnranked} remaining={remaining} waitingForNextRound={indexOfSelf < 0}
@@ -190,6 +204,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             <PlayerAvatar id={info?.accountId ?? player.id} name={name(player.id)} accountId={info?.accountId}
               initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
             <span className="c7-name">
+              {player.status !== "left" && player.total === topScore && <LeaderCrown />}
               <b>{name(player.id)}</b> · <strong>{player.total} pts</strong>
               {moves.some(move => move.kind === "out" && move.player === player.id) &&
                 <span className="c7-stamp" role="status" style={{ animationDuration: panelMs + "ms" }}>ÉLIMINÉ</span>}
@@ -197,9 +212,10 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             <span className="c7-hand" data-count={Math.min(7, count)} data-full={count > 7 || undefined}>
               <HandCards player={player} />
               {queued.map(card => <span className="c7-queued" key={card.id} aria-label="Action en attente"><Face card={card} /></span>)}
+              {straights.has(player.id) && champion !== player && <span className="c7-straight" role="status">Suite +50 %</span>}
             </span>
             <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "0 pt" :
-              (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards).points + " pts"}</span>
+              (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards, false, player.status === "stopped").points + " pts"}</span>
           </button>;
         })}
         <div className="c7-piles">
@@ -229,6 +245,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             <div key={card.id} style={{ transform: "translateY(" + Math.abs(i-3)*3 + "px) rotate(" + (i-3)*5 + "deg)" }}>
               <Face card={card} />
             </div>)}</div>
+          {straights.has(champion.id) && <span className="c7-straight" role="status">Suite +50 %</span>}
         </div>
       </div>}
         {guide && !paused && !champion && <aside id={guideId} className="c7-guide">
@@ -239,7 +256,8 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
     </section>
     {(hub.manualPause || hub.hostPause) && <TablePause settings={settings} chat={chat}
       pauseRemaining={resume === undefined ? null : Math.max(0, resume - serverNow())} />}
-    <TableToolbar left={<div className="active-variants"><span>{hub.seconds} s</span></div>}
+    <TableToolbar left={<div className="active-variants"><span>{hub.seconds} s</span>
+      <span className="c7-goal" aria-label={`Objectif de la partie, ${hub.endThreshold} points`}>{hub.endThreshold} pts</span></div>}
       settings={settings} invitations={invitations} emojisEnabled={enabled} chooseEmoji={online ? choose : undefined}
       guideVisible={guide && !paused} cardGuideId={guideId} toggleCardGuide={() => setGuideRound(guide ? undefined : view.round)}
       paused={paused} manualPause={!!hub.manualPause || !!hub.hostPause} modern resuming={resume !== undefined} onTogglePause={hub.hostPause ? undefined : onTogglePause} />
@@ -257,6 +275,7 @@ export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () =>
     <div className="rules-content"><section>
       <h2>Piocher ou Stop ?</h2>
       <p>Pioche une carte ou sécurise tes points. Un doublon élimine et vaut zéro. Sept numéros distincts terminent la manche et donnent 15 points de bonus. Les autres joueurs en lice gardent leurs points.</p>
+      <p>Si tous tes numéros se suivent, dans n’importe quel ordre, tu gagnes 50 % de plus dès trois numéros. Le bonus s’applique au Stop, à la fin du temps, après Dernière ou avec un 7 d’or. On arrondit le bonus à l’entier inférieur après les malus, avant les 15 points du 7 d’or.</p>
       <p>Quand le temps expire, tu t’arrêtes ou ta cible est choisie au hasard. Pour une pioche imposée, la carte est tirée automatiquement. Le meilleur cumul gagne à la fin de la manche où le seuil est atteint. Les égalités sont partagées.</p>
       <h2>Simuler une manche</h2>
       <p>Choisis jusqu’à sept numéros et les malus reçus. On divise avant de soustraire, avec arrondi inférieur et minimum zéro.</p>
@@ -265,7 +284,7 @@ export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () =>
         return <button key={card.id} aria-pressed={selected} disabled={!selected && card.kind === "number" && !!result.bonus}
           onClick={() => setValues(selected ? values.filter(item => item !== card) : [...values, card])}><Face card={card} /></button>;
       })}</div>
-      <p aria-live="polite">Somme {result.sum} · Après division {result.subtotal} · Malus −{result.penalty} · Bonus +{result.bonus} · <b>{result.points} pts</b></p>
+      <p aria-live="polite">Somme {result.sum} · Après division {result.subtotal} · Malus −{result.penalty} · Suite +{result.straightBonus} · 7 d’or +{result.bonus} · <b>{result.points} pts</b></p>
       <h2>Cartes spéciales</h2>
       {faces.slice(19).map((card,index) => <p className="c7-special" key={card.id}><Face card={card} />{[
         "Dernière — la cible pioche une carte puis s’arrête si elle survit.",

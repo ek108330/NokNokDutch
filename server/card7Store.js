@@ -1,4 +1,5 @@
 const { ratingProtectionMs } = require("../shared/accountTiming.json");
+const { maxRoundPoints } = require("../shared/card7/deck.ts");
 
 const { repetitionFactor, MAX_RATING } = require("./roundRating");
 const DAY = 86_400_000;
@@ -156,7 +157,7 @@ async function createCard7Store(db) {
     const valid = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
     if (typeof match !== "string" || !/^[a-f0-9-]{36}:\d{1,10}$/i.test(match) ||
         !valid(number, 100000) || !number || !valid(endedAt, Date.now() + 86400000) ||
-        !valid(row?.points, 78) || !["active","stopped","out"].includes(row.status) ||
+        !valid(row?.points, maxRoundPoints) || !["active","stopped","out"].includes(row.status) ||
         !row.stats || typeof row.stats !== "object") return false;
     const stats = require("../shared/card7/engine.ts").counters();
     for (const key of Object.keys(stats)) {

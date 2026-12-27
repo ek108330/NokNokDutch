@@ -1,0 +1,48 @@
+.table-recap {
+  box-sizing: border-box;
+  height: 100dvh;
+  width: min(100%, 560px);
+  margin: auto;
+  padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(8px,2vh,18px);
+  text-align: center;
+  color: var(--tile-ink);
+  font-variant-numeric: tabular-nums;
+}
+.table-recap h1 { margin: 0; color: var(--tile-accent); font: bold clamp(24px, 7vw, 36px) Georgia,serif; }
+.table-recap p { color: var(--tile-muted); margin: 4px 0; font-size: .86rem; }
+.recap-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.recap-scroll section {
+  background: var(--tile-background);
+  border: 1px solid var(--tile-border, #749b85);
+  border-radius: 17px;
+  padding: 12px;
+}
+.recap-scroll section + section { margin-top: 12px; }
+.recap-scroll h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; font-size: 1.15rem; color: var(--tile-accent); }
+.recap-scroll h2::before, .recap-scroll h2::after { content: ""; height: 1px; flex: 1; background: linear-gradient(90deg, transparent, var(--tile-accent)); }
+.recap-scroll h2::after { rotate: 180deg; }
+.recap-scroll img { width: 110px; height: 40px; object-fit: contain; }
+.recap-scroll dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin: 0; }
+.recap-scroll dl div { background: #0002; border-radius: 9px; display: flex; flex-direction: column-reverse; gap: 2px; padding: 8px 0; }
+.recap-scroll dt, .recap-scroll small { color: var(--tile-muted); font-size: clamp(.69rem,3.2vw,.83rem); }
+.recap-scroll dd { margin: 0; color: var(--tile-accent); font-size: 1.36rem; font-weight: 750; }
+.recap-scroll ol { padding: 0; margin: 12px 0 0; }
+.recap-scroll li { border-top: 1px solid #8a9c994f; display: grid; align-items: center; grid-template-columns: 1fr auto 1fr; padding: 10px 2px; font-size: .88rem; }
+.recap-scroll li > span:first-child { text-align: left; font-weight: 700; }
+.recap-scroll small { display: block; font-weight: 400; }
+.recap-scroll li strong { text-align: right; }
+.recap-scroll [data-won] { display: flex; gap: 5px; align-items: center; color: var(--tile-accent); }
+.recap-scroll p { margin: 10px 0 2px; font-size: .78rem; }
+.recap-archive { color: var(--tile-accent); min-height: 44px; text-decoration: underline; border: 0; background: transparent; cursor: pointer; }
+.table-recap > button { border-radius: 12px; min-height: 46px; font: bold 1rem system-ui; color: #172818; background: #ffda7c; border: 1px solid #f6c350; cursor: pointer; }
+@media (max-height: 450px) {
+  .table-recap header p { display: none; }
+  .table-recap h1 { font-size: 21px; }
+}
+@media (max-height: 450px) and (min-width: 555px) {
+  .recap-scroll dl { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .recap-scroll dt { font-size: .7rem; }
+}

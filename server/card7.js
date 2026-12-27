@@ -1,6 +1,7 @@
 const { applyNextOptions, canContinueAlone, createHubBot, seatHubBot } = require("./hubManager");
 const { advanceRound, createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
 const { botDelay, leave, sevenMs } = require("../shared/card7/engine.ts");
+const { recordTableRound } = require("./tableSession");
 
 function card7Tables(getHub, broadcast, save, replaceBots) {
   const games = new WeakMap();
@@ -16,6 +17,8 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     const { game } = entry;
     const number = game.history.length;
     if (!number || entry.saved === number || entry.pending) return;
+    recordTableRound(hub, number, new Map(game.history[number - 1].filter(r => r.status !== "left")
+      .map(r => [r.id, r.points])), game.roundWinners, game.winners);
     const rows = game.history[number - 1].flatMap(row => {
       const accountId = entry.accounts.get(row.id);
       if (!accountId) return [];

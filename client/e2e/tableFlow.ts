@@ -5,10 +5,16 @@ export async function openSettings(page: Page) {
   return page.getByRole("dialog", { name: "Paramètres du jeu" });
 }
 
-export async function resolveTableDeparture(page: Page, confirm = true) {
+export async function resolveTableDeparture(page: Page, confirm = true, destination: "home" | "archive" | "recap" = "home") {
   const dialog = page.getByRole("dialog", { name: "Quitter la table ?", exact: true });
   await dialog.getByRole("button", { name: confirm ? "Confirmer le départ" : "Annuler", exact: true }).click();
   await expect(dialog).toBeHidden();
+  if (!confirm) return;
+  const recap = page.getByRole("main", { name: "Bilan de la table" });
+  await expect(recap).toBeVisible();
+  if (destination !== "recap") await recap.getByRole("button", {
+    name: destination === "archive" ? "Détail de la dernière partie" : "Retour à l’accueil",
+  }).click();
 }
 
 export function closeSettings(page: Page) {

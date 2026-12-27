@@ -23,7 +23,7 @@ async function leaveAndReadReport(host: Page, guest?: Page) {
     const settings = await openSettings(page);
     await expect(settings.getByText("Terminer la partie")).toHaveCount(0);
     await settings.getByRole("button", { name: "Quitter la table" }).click();
-    await resolveTableDeparture(page);
+    await resolveTableDeparture(page, true, page === host ? "archive" : "home");
   };
   if (guest) {
     await leave(guest);
@@ -324,7 +324,7 @@ test("un invité garde un pseudo unique et peut jouer contre un bot de test", as
     await page.setViewportSize({ width: 360, height: 640 });
     const leaveSettings = await openSettings(page);
     await leaveSettings.getByRole("button", { name: "Quitter la table", exact: true }).click();
-    await resolveTableDeparture(page);
+    await resolveTableDeparture(page, true, "archive");
     await expect(ready(page)).toBeVisible();
     await expect(page.getByRole("group", { name: "Totaux" })).toContainText("1 partie");
     await page.reload();
@@ -3069,6 +3069,7 @@ test("le mode hors ligne masque la session et synchronise la partie contre un bo
 });
 
 test("Card7 conserve une manche classée après changement de jeu et départ", async ({ page }, info) => {
+  test.setTimeout(65000);
   await page.setViewportSize({ width: 360, height: 780 });
   await signIn(page, "SeptOrTest", true);
   await page.getByRole("button", { name: "Créer un Hub" }).click();
@@ -3096,6 +3097,24 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await page.screenshot({ path: info.outputPath("resultats.png") });
   await changeGame("NokNokDutch");
   await expect(page.locator(".lobby-players li")).toHaveCount(2);
+  await game(page).click();
+  await expect(page.locator(".game-table")).toBeVisible({timeout:15000});
+  const settings = await openSettings(page);
+  await settings.getByRole("button", { name: "Quitter la table", exact: true }).click();
+  await resolveTableDeparture(page, true, "recap");
+  await expect(page.locator(".recap-scroll section")).toHaveCount(2);
+  await expect(page.locator('.recap-scroll [data-game="card7"] li')).toContainText("1 manche");
+  await expect(page.locator('.recap-scroll [data-game="dutch"] li')).toContainText("0 manche");
+  await expectScreenFits(page);
+  await page.screenshot({path: info.outputPath("bilan-deux-jeux.png"),scale:"css"});
+  await page.setViewportSize({width:800,height:360});
+  await expectScreenFits(page);
+  await expect(page.getByRole("button",{name:"Retour à l’accueil"})).toBeInViewport();
+  await page.locator('.recap-scroll [data-game="dutch"]').scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath("bilan-paysage.png"),scale:"css"});
+  await page.setViewportSize({width:360,height:780});
+  await page.getByRole("button",{name:"Retour à l’accueil"}).click();
+  await page.getByRole("button", { name: "Créer un Hub" }).click();
   await changeGame("Card7");
   await page.getByRole("button", { name: "Annuler", exact: true }).click();
   await expect(page.locator(".home-stats button")).toHaveCount(4);

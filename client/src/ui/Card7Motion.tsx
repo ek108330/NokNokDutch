@@ -72,7 +72,7 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
   return <div ref={layer} className="c7-batch">
     {moves.map((move, i) => {
       return <div key={i} data-move={move.kind}>
-        {!["out", "seven", "save"].includes(move.kind) && <span className="c7-flight" aria-hidden="true">{props.face(move.card)}</span>}
+        {!["out", "seven", "save", "straight"].includes(move.kind) && <span className="c7-flight" aria-hidden="true">{props.face(move.card)}</span>}
       </div>;
     })}
   </div>;

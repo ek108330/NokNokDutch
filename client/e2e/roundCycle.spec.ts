@@ -82,10 +82,12 @@ test("le dernier joueur reprend la manche avec un seul bot après le transfert d
     await expect(guest.getByText(notice)).toHaveCount(0);
 
     await quit.click();
-    await resolveTableDeparture(host);
+    await resolveTableDeparture(host,true,"recap");
+    await expect(host.locator(".recap-scroll li")).toContainText("1 manche");
+    await host.getByRole("button",{name:"Retour à l’accueil"}).click();
     await expect(guest.getByText(notice, { exact: true })).toBeVisible();
     await expect(host.getByRole("button", { name: "Créer un Hub" })).toBeVisible();
-    const join = host.locator(".hub-item").filter({ hasText: `Hub de ${guestName("HoteReprise")}` })
+    const join = host.locator(".hub-item").filter({ hasText: `Hub de ${guestName("InviteReprise")}` })
       .getByRole("button", { name: "Rejoindre", exact: true });
     await join.click();
     await expect(host.locator(".result-screen, .spectator-banner").first()).toBeVisible();
@@ -95,7 +97,10 @@ test("le dernier joueur reprend la manche avec un seul bot après le transfert d
     await resolveTableDeparture(host, false);
     await expect(settings).toBeVisible();
     await settings.getByRole("button", { name: "Quitter la table" }).click();
-    await resolveTableDeparture(host);
+    await resolveTableDeparture(host,true,"recap");
+    await expect(host.locator(".recap-scroll li")).toHaveCount(0);
+    await expect(host.locator(".recap-scroll")).toContainText("aucune manche");
+    await host.getByRole("button",{name:"Retour à l’accueil"}).click();
     await expect(guest.getByText(notice, { exact: true })).toBeVisible();
     await expect(next(guest)).toBeEnabled();
 
