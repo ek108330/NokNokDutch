@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
-import { trackTableMatch, type PersonalRound, type TableMatch } from "../../../shared/tableSession";
+import { lastGameMatches, trackTableMatch, type PersonalRound, type TableMatch } from "../../../shared/tableSession";
 
 type Visit = { hubId: string; playerId: string; matches: TableMatch[]; local: boolean; arrivedAfter?: [number, number] };
 type Report = (playerId: string, gameNumber: number, result?: PersonalRound) => void;
@@ -67,7 +67,7 @@ export function useTableSession(table: { id: string; gameId?: string } | undefin
       if (!previous) visit.matches.push(match);
       else if (previous.rounds <= match.rounds) Object.assign(previous, match);
     }
-    if (played || visit.matches.length) setRecap(visit.matches.sort((a,b) => a.gameNumber - b.gameNumber));
+    if (played || visit.matches.length) setRecap(lastGameMatches(visit.matches));
     active.current = null;
     try { (visit.local ? localStorage : sessionStorage).removeItem(key); } catch { /* Storage unavailable. */ }
   }, [local]);

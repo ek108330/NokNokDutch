@@ -35,6 +35,13 @@ export function trackTableMatch(matches: TableMatch[], gameId: string, gameNumbe
   return true;
 }
 
+export function lastGameMatches(matches: readonly TableMatch[]) {
+  if (!matches.length) return [];
+  // A reconnect may append older results after the last game the player joined.
+  const latest = matches.reduce((a, b) => a.gameNumber > b.gameNumber ? a : b);
+  return matches.filter(match => match.gameId === latest.gameId).sort((a, b) => a.gameNumber - b.gameNumber);
+}
+
 export function groupTableMatches(matches: TableMatch[]) {
   const groups = new Map<string, TableMatch[]>();
   for (const match of matches) {

@@ -3102,11 +3102,11 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "Quitter la table", exact: true }).click();
   await resolveTableDeparture(page, true, "recap");
-  await expect(page.locator(".recap-scroll section")).toHaveCount(2);
-  await expect(page.locator('.recap-scroll [data-game="card7"] li')).toContainText("1 manche");
+  await expect(page.locator(".recap-scroll section")).toHaveCount(1);
+  await expect(page.locator('.recap-scroll [data-game="card7"]')).toHaveCount(0);
   await expect(page.locator('.recap-scroll [data-game="dutch"] li')).toContainText("0 manche");
   await expectScreenFits(page);
-  await page.screenshot({path: info.outputPath("bilan-deux-jeux.png"),scale:"css"});
+  await page.screenshot({path: info.outputPath("bilan-dernier-jeu.png"),scale:"css"});
   await page.setViewportSize({width:800,height:360});
   await expectScreenFits(page);
   await expect(page.getByRole("button",{name:"Retour à l’accueil"})).toBeInViewport();

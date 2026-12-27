@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { personalMatches, recordTableRound } = require("./tableSession");
-const { groupTableMatches, trackTableMatch } = require("../shared/tableSession.ts");
+const { groupTableMatches, lastGameMatches, trackTableMatch } = require("../shared/tableSession.ts");
 
 test("Bilan personnel : les manches acquises suivent le siège, même pendant une reconnexion", () => {
   const me = { id: "p" }, other = { id: "q" }, bot = { id: "b", isBot: true };
@@ -39,4 +39,23 @@ test("Bilan commun : une partie en cours sans manche terminée ne rapporte aucun
   assert.equal(group.entries.length,1);
   assert.equal(group.rounds,0);
   assert.equal(group.points,0);
+});
+
+test("Le bilan garde toutes les parties du dernier jeu joué, même après un retour et une synchronisation tardive", () => {
+  const matches = [];
+  assert.deepEqual(lastGameMatches(matches), []);
+  const round = { number: 1, points: 18, roundWon: true, finished: true, won: true };
+  trackTableMatch(matches, "card7", 1, round);
+  trackTableMatch(matches, "dutch", 2);
+  assert.deepEqual(lastGameMatches(matches).map(m => m.gameId), ["dutch"]);
+  trackTableMatch(matches, "card7", 4, { ...round, points: 13, finished: false, won: false });
+  trackTableMatch(matches, "dutch", 3, round);
+  const visible = lastGameMatches(matches);
+  assert.deepEqual(visible.map(m => m.gameNumber), [1, 4]);
+  const [recap] = groupTableMatches(visible);
+  assert.equal(recap.gameId, "card7");
+  assert.equal(recap.points, 31);
+  assert.equal(recap.rounds, 2);
+  assert.equal(recap.victories, 1);
+  assert.equal(matches.length, 4);
 });
