@@ -41,6 +41,7 @@ function act(game: Game, action: "draw" | "stop" | "timeout" | number) {
 function conserved(game: Game) {
   const cards = [...game.stock, ...game.discard, ...game.players.flatMap(player => player.cards)];
   for (const player of game.players) if (player.eliminationCard) cards.push(player.eliminationCard);
+  for (const task of game.stack) cards.push(...task.deferred ?? []);
   if (game.decision?.targetCard) cards.push(game.decision.targetCard);
   assert.equal(cards.length, 94);
   assert.equal(new Set(cards.map(card => card.id)).size, 94);
@@ -81,46 +82,70 @@ test("Card7 : première pioche manuelle et arrêt forcé", () => {
   conserved(game);
 });
 
-test("Card7 : ×4 suspendu par Dernière, malus puis protection consommée", () => {
-  const game = setup([[1], [8, "chance"], [3]], ["four", 8, "last", -6, 5, 7]);
+test("Card7 : quatre pioches avant Dernière, protection disponible immédiatement", () => {
+  const game = setup([[1], [8], [3]], ["four", "last", "chance", 8, 5, -6]);
   act(game, "draw");
   act(game, 1);
-  assert.equal(game.decision?.seat, 1);
-  assert.deepEqual(project(game).effects.map(e => e.player), ["1"]);
-  assert.equal(project(game).forced, 4);
   assert.equal(play(game, { version: game.version, playerId: "1", action: "stop" }, 60000, random), false);
   const deadline = game.decision!.deadline;
   act(game, "timeout");
   assert.equal(game.decision!.deadline, deadline + 30000);
   assert.equal(project(game).forced, 3);
+  assert.deepEqual(project(game).effects[0].deferred.map(c => c.kind), ["last"]);
+  assert.deepEqual(targets(game), []);
+  conserved(game);
   act(game, "draw");
+  act(game, "draw");
+  assert.equal(game.players[1].stats.chances, 1);
+  assert.equal(game.players[1].status, "active");
+  assert.equal(project(game).forced, 1);
+  act(game, "draw");
+  assert.equal(game.decision?.targetCard?.kind, "last");
+  assert.equal(game.players[1].stats.forced, 4);
   act(game, 2);
-  assert.deepEqual(project(game).effects.map(e => e.player), ["1","2"]);
-  act(game, "draw");
   assert.equal(game.decision?.seat, 2);
+  act(game, "draw");
   act(game, 0);
   assert.equal(game.players[2].status, "stopped");
-  assert.equal(project(game).forced, 2);
-  act(game, "draw");
-  act(game, "draw");
   assert.equal(project(game).effects.length, 0);
-  assert.equal(score(game.players[1].cards).points, 12);
+  assert.equal(score(game.players[1].cards).points, 5);
   assert.equal(score(game.players[0].cards).points, 0);
   assert.equal(game.decision?.seat, 1);
   conserved(game);
 });
 
-test("Card7 : Dernière renvoyée annule la série de la cible", () => {
-  const game = setup([[1], [2]], ["four", "last", "last", 7, 11]);
+test("Card7 : actions différées dans l’ordre de pioche, puis tour suivant le déclencheur", () => {
+  const game = setup([[1], [2], [3]], ["four", "last", "four", 4, 5, 6, 7, 8, 9, 10]);
   act(game, "draw");
-  act(game, 1);
-  act(game, "draw");
+  act(game, 2);
+  for (let i=0; i<4; i++) {
+    assert.equal(game.decision?.seat, 2);
+    assert.equal(project(game).forced, 4-i);
+    act(game, "draw");
+  }
+  assert.equal(game.decision?.targetCard?.kind, "last");
   act(game, 0);
   act(game, "draw");
+  assert.equal(game.players[0].status, "stopped");
+  assert.equal(game.decision?.targetCard?.kind, "four");
   act(game, 1);
+  for (let i=0; i<4; i++) act(game, "draw");
+  assert.equal(game.decision?.seat, 1);
+  assert.equal(game.decision?.forced, undefined);
+  assert.equal(game.stack.length, 0);
+  conserved(game);
+});
+
+test("Card7 : le doublon interrompt ×4 et annule les actions en attente du joueur éliminé", () => {
+  const game = setup([[1], [2], [3]], ["four", "last", 3, 5, 6]);
   act(game, "draw");
-  assert.equal(game.phase, "results");
-  assert.deepEqual(game.history[0].map(row => row.points), [1, 9]);
+  act(game, 2);
+  act(game, "draw");
+  act(game, "draw");
+  assert.equal(game.players[2].status, "out");
+  assert.equal(game.players[2].stats.forced, 2);
+  assert.equal(game.decision?.seat, 1);
+  assert.equal(game.stack.length, 0);
   conserved(game);
 });
 
@@ -137,11 +162,13 @@ test("Card7 : cible aléatoire, refus des commandes périmées, Stop automatique
 });
 
 test("Card7 : sept numéros pendant ×4, victoire partagée et fin immédiate", () => {
-  const game = setup([[12], [0, 1, 2, 3, 4, 5]], ["four", 6, 8]);
+  const game = setup([[12], [0, 1, 2, 3, 4, 5]], ["four", "last", 6, 8]);
   game.players[0].total = 188;
   game.players[1].total = 164;
   act(game, "draw");
   act(game, 1);
+  act(game, "draw");
+  assert.equal(project(game).effects[0].deferred.length, 1);
   act(game, "draw");
   assert.deepEqual(game.winners, ["0", "1"]);
   assert.deepEqual(game.roundWinners, ["1"]);
@@ -313,15 +340,15 @@ test("Card7 temporise les bots pour les panneaux, même après un arrêt immédi
   assert.equal(botDelay(game, game.motion!.at), 1100);
   act(game, "draw");
   const at = game.motion!.at;
-  assert.ok(botDelay(game, at) >= 3000);
+  assert.equal(botDelay(game, at), 2000);
   assert.ok(play(game, { action: "stop", version: game.version, playerId: "2" }, at + 100, random));
-  assert.ok(botDelay(game, at + 100) >= 2900);
+  assert.equal(botDelay(game, at + 100), 1900);
   assert.equal(botDelay(game, at + 4000), 1100);
   const special = setup([[4], [5]], ["four", 5]);
   act(special, "draw");
-  assert.ok(botDelay(special, special.motion!.at) >= 3000);
+  assert.equal(botDelay(special, special.motion!.at), 2000);
   act(special, 1);
-  assert.ok(botDelay(special, special.motion!.at) >= 3000);
+  assert.equal(botDelay(special, special.motion!.at), 2000);
 });
 
 test("Card7 : départ pendant le ciblage, le dernier actif reçoit la carte et pioche à chaque échéance", () => {
@@ -340,4 +367,14 @@ test("Card7 : départ pendant le ciblage, le dernier actif reçoit la carte et p
   assert.equal(game.players[0].stats.forced, 4);
   assert.equal(game.decision!.forced, undefined);
   conserved(game);
+});
+
+test("Card7 : les six malus ne déclenchent aucune pause de panneau", () => {
+  for (const face of [-2, -4, -6, -8, -10, "half"] as const) {
+    const game = setup([[1], [2]], [face]);
+    act(game, "draw");
+    assert.equal(botDelay(game, game.motion!.at), 1100);
+    act(game, 1);
+    assert.equal(botDelay(game, game.motion!.at), 1100);
+  }
 });

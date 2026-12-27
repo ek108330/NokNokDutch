@@ -14,7 +14,7 @@ export function createCard7(hub: Hub, now: number) {
 
 export function project(game: Game, nextAt?: number) {
   const effects = game.stack.flatMap(t => t.action !== "draw" && t.effect ? [{
-    ...t.effect, player: game.players[t.seat].id,
+    ...t.effect, player: game.players[t.seat].id, deferred: t.deferred ?? [],
     remaining: game.stack.filter(draw => draw.forced && draw.effect?.card.id === t.effect!.card.id).length,
   }] : []);
   const discard = game.discard.findLast(card => !effects.some(e => e.card.id === card.id));

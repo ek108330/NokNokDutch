@@ -6,6 +6,7 @@ import type { HubManagementOptions } from "./HubManagement";
 import type { useHubPeers } from "../network/useHubPeers";
 import { useTableEmojis } from "../network/useTableEmojis";
 import { emojis } from "../../../shared/hubSocial.json";
+import { showsPanel } from "../../../shared/card7/engine";
 import { durations, goals } from "../../../shared/card7/view";
 import RatingBadge from "./RatingBadge";
 import type { PlayGameSound } from "./useGameAudio";
@@ -91,9 +92,10 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
     }
   }, [at, online, sequence, playSound, view.motion]);
   const effects = new Set(motion.batches.flatMap(batch => batch.moves
-    .filter(move => move.kind !== "discard").map(move => explanation(move.card))));
-  if (pending) effects.add(explanation(pending));
-  for (const effect of view.effects) effects.add(explanation(effect.card));
+    .filter(showsPanel).map(move => {
+      const queued = view.effects.some(effect => effect.deferred.some(card => card.id === move.card.id));
+      return queued ? (move.card.kind === "four" ? "Quatre à la suite" : "Dernière") + " · En attente" : explanation(move.card);
+    })));
   effects.delete(undefined);
   const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
     actor ? name(actor.id) + " joue" : "";
@@ -168,7 +170,9 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           const emoji = visible.get(player.id);
           const position = positions[players.length][(index - self + players.length) % players.length];
           const target = mine && options.includes(player.id);
-          const count = player.cards.length + Number(!!player.eliminationCard);
+          const activeEffects = view.effects.filter(e => e.player === player.id);
+          const queued = activeEffects.flatMap(e => e.deferred);
+          const count = queued.length + player.cards.length + Number(!!player.eliminationCard);
           const eliminated = player.status === "out" || player.status === "left";
           return <button key={player.id} type="button" className="c7-seat" data-player={player.id} data-seat={position}
             data-state={player.status} data-active={actor === player || undefined}
@@ -176,19 +180,23 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             disabled={!target} onClick={() => send({ targetId: player.id })}>
             {enabled && emoji && <span className="table-emoji" role="status" key={emoji.until}
               aria-label={name(player.id) + " · " + emojis[emoji.emoji].label}>{emojis[emoji.emoji].symbol}</span>}
-            {info?.rating !== undefined && <RatingBadge className="c7-rn" rating={info.rating} ratingAt={info.ratingAt} showLabel />}
+            {actor === player && decision && !hub.hostPause && <Timer key={decision.deadline} deadline={decision.deadline} online={online} />}
             <span className="c7-effect-cards">
-              {view.effects.filter(e => e.player === player.id).map(e =>
+              {activeEffects.filter(e => e.remaining > 0).map(e =>
                 <span className="c7-effect-card" key={e.card.id}><Face card={e.card} />
-                  <b aria-hidden="true">{e.remaining}</b>
+                  <b className="c7-forced" aria-label={e.remaining === 1 ? "1 pioche restante" : e.remaining + " pioches restantes"}>{e.remaining}</b>
                 </span>)}
               {pending && actor === player && <span className="c7-effect-card"><Face card={pending} /></span>}
             </span>
             <PlayerAvatar id={info?.accountId ?? player.id} name={name(player.id)} accountId={info?.accountId}
               initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
-            <span className="c7-name"><b>{name(player.id)}</b> · <strong>{player.total} pts</strong></span>
+            <span className="c7-name">
+              <b>{name(player.id)}</b> · <strong>{player.total} pts</strong>
+              {info?.rating !== undefined && <RatingBadge className="c7-rn" rating={info.rating} ratingAt={info.ratingAt} showLabel />}
+            </span>
             <span className="c7-hand" data-count={Math.min(7, count)} data-full={count > 7 || undefined}>
               <HandCards player={player} />
+              {queued.map(card => <span className="c7-queued" key={card.id} aria-label="Action en attente"><Face card={card} /></span>)}
             </span>
             <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "Éliminé" :
               (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards).points + " pts"}</span>
@@ -200,18 +208,15 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             <Face card={view.discard} /> : <span className="c7-card c7-empty" />}</div>
         </div>
         <div className="c7-actions">
-          {mine && !pending ? <button className="c7-stop" disabled={decision?.forced || actor.drawn === false} onClick={() => send("stop")}>Stop</button> : <span role="status">{status}</span>}
-          {decision && !hub.hostPause && <Timer deadline={decision.deadline} online={online} />}
-          {mine && !pending && <button className="c7-draw" onClick={() => send("draw")}>Piocher</button>}
+          {mine && !pending ? <>
+            <button className="c7-draw" onClick={() => send("draw")}>Piocher</button>
+            <button className="c7-stop" disabled={decision?.forced || actor.drawn === false} onClick={() => send("stop")}>Stop</button>
+          </> : <span role="status">{status}</span>}
         </div>
       </div>
       <Card7Motion {...motion} online={online} name={name} face={card => <Face card={card} />}>
           {effects.size > 0 && <aside className="c7-effect" role="status">
             {Array.from(effects, text => <div key={text}>{text}</div>)}
-            {view.effects.map(e => <div key={e.card.id} className="c7-forced">
-              {name(e.player)} · {e.card.kind === "four" ? "×4" : "Dernière"} · {e.remaining === 0 ? "Résolution en cours" :
-                e.remaining === 1 ? "1 pioche restante" : e.remaining + " pioches restantes"}
-            </div>)}
           </aside>}
       </Card7Motion>
         {guide && !paused && <aside id={guideId} className="c7-guide">
@@ -256,7 +261,7 @@ export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () =>
         "Seconde chance — défausse les deux numéros identiques et cette protection. Toute protection supplémentaire passe à un adversaire sans protection.",
       ][index]}</p>)}
       <p>Choisis un joueur en lice, toi compris, pour un malus ou une pioche imposée. Si tu es seul, la carte te revient automatiquement.</p>
-      <p>La cible pioche elle-même avec un nouveau chronomètre à chaque carte. Résous chaque nouvelle action avant de reprendre la série. Le tour revient ensuite au joueur suivant celui qui a déclenché la première action.</p>
+      <p>La cible pioche elle-même avec un nouveau chronomètre à chaque carte. Pendant « Quatre à la suite », garde les actions en attente et joue-les dans l’ordre après la quatrième pioche. Seconde chance protège immédiatement. Un doublon sans protection interrompt la série et sept numéros différents mettent fin à la manche. Le tour revient ensuite au joueur suivant celui qui a déclenché la première action.</p>
       <p>Chaque manche commence avec 94 cartes mélangées et une défausse vide. Si la pioche s’épuise, un paquet complet est mélangé sans toucher aux cartes en jeu.</p>
     </section></div>
   </main>;

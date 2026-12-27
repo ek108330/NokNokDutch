@@ -100,7 +100,14 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
   overflow: hidden;
   font: bold 1rem Georgia, serif;
 }
-.c7-board { position: relative; grid-row: 2; container-type: size; }
+.c7-board {
+  position: relative;
+  grid-row: 2;
+  container-type: size;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  padding-bottom: min(1.3cqh, 10px);
+}
 .c7-table .c7-seat {
   --size: min(8.7cqw, 5cqh, 54px);
   position: absolute;
@@ -119,7 +126,21 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
   box-shadow: none;
   font: bold clamp(11px, min(3.9cqw, 2.25cqh), 19px)/1.1 Georgia, serif;
 }
-.c7-seat[data-seat="0"] { left: 50%; top: 78%; width: 94%; --size: min(12cqw, 7cqh, 72px); }
+.c7-table .c7-seat[data-seat="0"] {
+  grid-area: 2 / 1;
+  position: relative;
+  translate: none;
+  justify-self: center;
+  width: 94%;
+  --size: min(12cqw, 7cqh, 72px);
+}
+.c7-seat[data-seat="0"] .c7-hand { order: 1; margin-top: min(1cqh, 6px); }
+.c7-seat[data-seat="0"] .c7-name { max-width: 46cqw; }
+.c7-queued { position: relative; min-width: 0; }
+.c7-queued::after {
+  content: "…"; position: absolute; bottom: 0; left: 50%; translate: -50% 20%;
+  padding: 0 3px 2px; border-radius: 6px; background: var(--ink); color: var(--gold); font: bold 12px/.8 system-ui;
+}
 .c7-seat[data-seat="1"] { left: 23%; top: 58%; }
 .c7-seat[data-seat="2"] { left: 23%; top: 27%; }
 .c7-seat[data-seat="3"] { left: 50%; top: 10%; }
@@ -181,6 +202,11 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 }
 .c7-seat .c7-hand[data-full] { --size: min(5.2cqw, 2.85cqh, 32px); }
 .c7-table .c7-seat[data-seat="0"] .c7-hand:not([data-full]) { --size: min(11.5cqw, 7cqh, 68px); }
+.c7-seat[data-seat="0"] .c7-hand[data-full]:not(:has(> :nth-child(11))) {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  --size: min(8.4cqw, 6cqh, 58px);
+}
 :is(.c7-seat, .result-cards) .c7-card[data-kind="chance"] { background: #006a70; color: #fff9e6; }
 .c7-card[data-kind="back"]::before {
   content: "";
@@ -212,16 +238,33 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 .c7-piles div { display: grid; align-content: start; justify-items: center; gap: 4px; white-space: nowrap; }
 .c7-piles b { color: var(--gold); }
 .c7-actions {
-  position: absolute;
-  inset: auto 4% 2%;
+  grid-area: 2 / 1;
+  align-self: start;
+  z-index: 1;
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  gap: 3%;
-  font-size: clamp(16px, 3cqh, 25px);
+  margin: min(1cqh, 8px) 3% 0;
+  pointer-events: none;
+  font-size: clamp(14px, min(4.5cqw, 2.7cqh), 23px);
 }
-.c7-actions button { flex: 1; min-height: 44px; padding: .45em; border-radius: 14px; font-size: inherit; }
-.c7-clock { border: 2px solid var(--gold); border-radius: 50%; width: 2.65em; aspect-ratio: 1; display: grid; place-items: center; }
+.c7-actions button, .c7-actions span { width: min(23cqw, 175px); }
+.c7-actions button { min-height: 44px; padding: .4em .15em; border-radius: 14px; font-size: inherit; pointer-events: auto; }
+.c7-actions span { overflow-wrap: anywhere; font: bold clamp(11px, 3.2cqw, 16px)/1.2 system-ui; color: var(--gold); }
+.c7-clock {
+  position: absolute;
+  left: calc(50% + min(2cqh, 17px) + 7px);
+  top: calc(2px + min(2cqh, 17px));
+  translate: 0 -50%;
+  border: 1px solid var(--rail);
+  border-radius: 20px;
+  padding: .25em .48em;
+  color: var(--gold);
+  background: #051a32;
+  white-space: nowrap;
+  font: bold clamp(11px, 2cqh, 18px)/1 system-ui;
+  font-variant-numeric: tabular-nums;
+}
 .c7-rules .rules-content section { background: #fff7e5; color: var(--ink); padding: 12px; border-radius: 12px; }
 .c7-samples { display: flex; flex-wrap: wrap; gap: 5px; }
 .c7-samples button { padding: 0; background: transparent; border: none; }
@@ -246,21 +289,21 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 }
 @container (aspect-ratio > 1/1) {
   .c7-table .c7-seat { width: 30%; --size: min(5cqw, 9cqh, 54px); font-size: clamp(11px,3.8cqh,18px); }
-  .c7-seat[data-seat="0"] { left: 50%; top: 66%; }
+
   .c7-seat[data-seat="3"] { top: 15%; }
   .c7-seat[data-seat="1"], .c7-seat[data-seat="2"] { left: 17%; }
   .c7-seat[data-seat="4"], .c7-seat[data-seat="5"] { left: 83%; }
-  .c7-seat[data-seat="1"], .c7-seat[data-seat="5"] { top: 66%; }
+  .c7-seat[data-seat="1"], .c7-seat[data-seat="5"] { top: 57%; }
   .c7-seat .player-avatar { height: min(5cqh, 32px); width: min(5cqh, 32px); }
   .c7-piles { top: 40%; --size: min(7cqh, 60px); }
-  .c7-actions { max-width: 400px; margin-inline: auto; }
-  .c7-clock { width: 2.4em; }
+  .c7-actions { margin-top: 0; }
+  .c7-actions span { font-size: clamp(11px, 4cqh, 15px); }
+  .c7-clock { top: calc(2px + min(2.5cqh, 16px)); left: calc(50% + min(2.5cqh, 16px) + 7px); }
   .c7-seat .c7-hand[data-count] { --size: min(3.8cqw, 8cqh, 45px); }
   .c7-seat .c7-hand[data-full] { --size: min(3.8cqw, 4.2cqh, 34px); }
 }
 
-.c7-rn { position: absolute; top: 6%; left: calc(50% + 21px); color: var(--gold); font: bold 10px Arial; }
-.c7-forced { color: #fff; margin-top: 2px; }
+.c7-name .c7-rn { align-self: center; font: bold 10px Arial; }
 .c7-progress { height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: max(14px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom)); }
 .c7-progress > * { max-width: 520px; margin: 0 auto 9px; }
 .c7-progress :is(h1,h2) { font-family: Georgia,serif; color: var(--gold); font-size: 28px; letter-spacing: 0; }

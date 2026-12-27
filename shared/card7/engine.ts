@@ -20,7 +20,7 @@ export type Move = {
   player: string;
   card: Card;
 };
-type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; effect?: { player: string; card: Card } };
+type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card } };
 type Decision = { seat: number; deadline: number; forced?: boolean; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
 type Settings = { goal: 100 | 200 | 300; seconds: 15 | 30 | 45 | 60 };
@@ -76,14 +76,13 @@ export function targets(game: Game) {
   return decision?.targetCard ? eligible(game, decision.seat, decision.targetCard).map(player => player.id) : [];
 }
 
-export const panelMs = 3000;
+export const panelMs = 2000;
 export const staggerMs = 570;
 export const fadeMs = 120;
-export const panelWindow = panelMs + staggerMs + 2 * fadeMs;
 
 export function showsPanel(move: Move) {
   return move.kind === "out" || move.kind === "seven" ||
-    (move.kind !== "discard" && move.card.kind !== "number");
+    (move.kind !== "discard" && ["chance", "last", "four"].includes(move.card.kind));
 }
 
 export function botDelay(game: Game, now: number) {
@@ -93,7 +92,7 @@ export function botDelay(game: Game, now: number) {
 function recordMove(game: Game, event: Move) {
   if (!game.motion) return;
   game.motion.moves.push(event);
-  if (showsPanel(event)) game.panelUntil = game.motion.at + panelWindow;
+  if (showsPanel(event)) game.panelUntil = game.motion.at + panelMs;
 }
 
 function move(game: Game, kind: Move["kind"], seat: number, card: Card) {
@@ -108,7 +107,7 @@ function assign(game: Game, card: Card, seat: number, source: number) {
   if (card.kind === "last" || card.kind === "four") {
     move(game, "discard", seat, card);
     game.discard.push(card);
-    // Resolve nested cards before continuing the suspended sequence.
+    // The marker stays below the forced draws and owns their deferred actions.
     const effect = { player: game.players[seat].id, card };
     game.stack.push({ seat, effect, action: card.kind === "last" ? "stop" : "survived" });
     const count = card.kind === "last" ? 1 : 4;
@@ -119,8 +118,13 @@ function assign(game: Game, card: Card, seat: number, source: number) {
   }
 }
 
-function finishRound(game: Game) {
+function clearStack(game: Game) {
+  for (const task of game.stack) if (task.deferred) game.discard.push(...task.deferred);
   game.stack = [];
+}
+
+function finishRound(game: Game) {
+  clearStack(game);
   game.decision = null;
   const results = game.players.map(player => {
     const { points, bonus } = score(player.cards, player.status === "out" || player.status === "left");
@@ -138,7 +142,7 @@ function finishRound(game: Game) {
   if (game.phase === "finished") game.winners = remaining.filter(result => result.total === best).map(result => result.id);
 }
 
-function receive(game: Game, seat: number, card: Card, deadline: number, initial: boolean) {
+function receive(game: Game, seat: number, card: Card, deadline: number, initial: boolean, series?: Card) {
   const player = game.players[seat];
   player.drawn = true;
   const reveal = card.kind !== "number" && (card.kind !== "chance" || player.cards.some(item => item.kind === "chance"));
@@ -164,7 +168,15 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
       player.status = "out";
     }
   } else if (card.kind === "chance" && !chance) player.cards.push(card);
-  else if (card.kind !== "chance" && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
+  else if (series?.kind === "four" && (card.kind === "four" || card.kind === "last")) {
+    const marker = game.stack.findLast(t => t.action === "survived" && t.effect?.card.id === series.id)!;
+    (marker.deferred ??= []).push(card);
+  } else resolveTarget(game, seat, card, deadline);
+}
+
+function resolveTarget(game: Game, seat: number, card: Card, deadline: number) {
+  const player = game.players[seat];
+  if (card.kind !== "chance" && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
   else if (eligible(game, seat, card).length) game.decision = { seat, deadline, targetCard: card };
   else {
     move(game, "discard", seat, card);
@@ -194,7 +206,13 @@ function resolve(game: Game, now: number, random: () => number) {
     }
     const player = game.players[task.seat];
     if (task.action === "survived") {
-      if (player.status === "active") player.stats.survived++;
+      if (player.status !== "active") {
+        if (task.deferred) game.discard.push(...task.deferred);
+      } else if (task.deferred?.length) {
+        const card = task.deferred.shift()!;
+        game.stack.push(task);
+        resolveTarget(game, task.seat, card, deadline);
+      } else player.stats.survived++;
       continue;
     }
     if (player.status !== "active") continue;
@@ -211,7 +229,7 @@ function resolve(game: Game, now: number, random: () => number) {
     if (!game.stock.length) refill(game, random);
     const card = game.stock.pop()!;
     if (!game.stock.length) refill(game, random);
-    receive(game, task.seat, card, deadline, !!task.initial);
+    receive(game, task.seat, card, deadline, !!task.initial, task.effect?.card);
   }
 }
 
@@ -231,11 +249,9 @@ export function play(game: Game, command: Command, now: number, random: () => nu
     assign(game, targetCard, game.players.findIndex(player => player.id === id), seat);
   } else {
     if (!["draw", "stop", "timeout"].includes(command.action)) return false;
-    if (decision.forced) {
-      if (command.action === "stop") return false;
-      game.stack.pop();
-      game.players[seat].stats.forced++;
-    }
+    if (decision.forced && command.action === "stop") return false;
+    const forcedDraw = decision.forced ? game.stack.pop() : undefined;
+    if (forcedDraw) game.players[seat].stats.forced++;
     if (command.action === "stop") {
       if (game.players[seat].drawn === false) return false;
       game.players[seat].voluntary = true;
@@ -244,7 +260,7 @@ export function play(game: Game, command: Command, now: number, random: () => nu
     if (!decision.forced && command.action === "draw" && game.players[seat].cards.filter(card => card.kind === "number").length === 6) {
       game.players[seat].stats.daring++;
     }
-    game.stack.push({ seat, action: decision.forced || command.action === "draw" ? "draw" : "stop" });
+    game.stack.push({ seat, effect: forcedDraw?.effect, action: decision.forced || command.action === "draw" ? "draw" : "stop" });
   }
   game.version++;
   game.decision = null;
@@ -279,7 +295,7 @@ export function leave(game: Game, id: string, now: number, random: () => number)
   }
   if (abandoned) {
     game.phase = "abandoned";
-    game.stack = [];
+    clearStack(game);
   } else resolve(game, now, random);
   return true;
 }

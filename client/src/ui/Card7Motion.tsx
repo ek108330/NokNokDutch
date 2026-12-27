@@ -1,15 +1,13 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { fadeMs, panelMs, panelWindow, showsPanel, staggerMs, type Move } from "../../../shared/card7/engine";
+import { fadeMs, panelMs, showsPanel, staggerMs, type Move } from "../../../shared/card7/engine";
 import type { useCard7Motion } from "./useCard7Motion";
 import { serverNow } from "../network/serverClock";
 
-const labels = { seven: "Sept d’or ! +15", save: "Seconde chance", out: "Doublon · Éliminé",
-  last: "Dernière", four: "Quatre à la suite", chance: "Seconde chance", half: "÷2" };
+const labels = { seven: "Sept d’or ! +15", save: "Seconde chance", out: "Doublon · Éliminé" };
 
 function message({ kind, card }: Move) {
   if (kind === "seven" || kind === "out" || kind === "save") return labels[kind];
-  if (kind !== "assign" || card.kind === "four" || card.kind === "last") return "";
-  return card.kind === "minus" ? "−" + card.value : card.kind === "number" ? "" : labels[card.kind];
+  return kind === "assign" && card.kind === "chance" ? labels.save : "";
 }
 
 type Props = {
@@ -59,11 +57,11 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       const delay = index * step;
       const label = item.querySelector(".c7-callout");
       if (label) {
-        const duration = panelMs + 2 * fadeMs;
+        const duration = panelMs;
         animations.push(label.animate([
           { opacity: 0 }, { opacity: 1, offset: fadeMs / duration },
           { opacity: 1, offset: 1 - fadeMs / duration }, { opacity: 0 },
-        ], { delay, duration, easing: "linear", fill: "both" }));
+        ], { duration, easing: "linear", fill: "both" }));
         if (!reduced) {
           play(seat, [{ filter: "brightness(1)" }, { filter: "brightness(1.7)", offset: .3 }, { filter: "brightness(1)" }], delay, 560);
           if (kind === "out") play(seat, [0,-5,4,-3,2,0].map(x => ({ transform: "translateX(" + x + "px)" })), delay, 430);
@@ -94,7 +92,7 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       ], delay, 530);
       if (destination && to === destination) play(destination, [{ opacity: 0 }, { opacity: 1 }], delay + 330, 150);
     });
-    const timer = window.setTimeout(() => finish(sequence), moves.some(showsPanel) ? panelWindow : 1400);
+    const timer = window.setTimeout(() => finish(sequence), moves.some(showsPanel) ? panelMs : 1400);
     return () => { window.clearTimeout(timer); animations.forEach(animation => animation.cancel()); };
   }, [moves, at, online, sequence, finish]);
   return <div ref={layer} className="c7-batch">

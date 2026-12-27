@@ -196,11 +196,11 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
           const saved = get.result;
           const number = (value: number, id = value) => ({ id, kind: "number", value });
           const players = saved.hub.players.map(({id}: {id:string},i:number) => ({
-            id, total: i ? (draw === 7 ? 221 : 0) : 190, status: i && draw ? "stopped" : "active",
+            id, total: i ? (draw === 7 ? 221 : 0) : draw ? 190 : 100, status: i && draw ? "stopped" : "active",
             cards: i ? [number(12)] : [1,2,3,4,5,6].slice(draw ? 0 : 1).map(value => number(value)),
           }));
           saved.card7 = { settings: { goal: 200, seconds: 45 }, players, first: 0, next: 1, version: 5,
-            history: [], phase: "playing", winners: [], roundWinners: [], stock: draw ? [number(draw,20)] : [number(6,24), number(0,25), number(12,22),
+            history: [], phase: "playing", winners: [], roundWinners: [], stock: draw ? [number(draw,20)] : [number(12,22), number(0,25), {kind:"chance",id:24},
               {kind:"last",id:23}, {kind:"minus",value:2,id:26}, { kind: "four", id: 21 }], discard: [], stack: [],
             decision: { seat: 0, deadline: Date.now()+45000 } };
           store.put(saved, "current");
@@ -219,28 +219,58 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         const self = page.locator('.c7-seat[data-seat="0"]');
         await self.click();
         await expect(page.locator(".c7-stop")).toBeDisabled();
-        await page.waitForTimeout(4200);
-        await expect(page.locator(".c7-effect")).toContainText("4 pioches restantes");
+        await page.waitForTimeout(2150);
+        await expect(page.locator(".c7-effect")).toHaveCount(0);
+        await expect(self.locator(".c7-forced")).toHaveText("4");
+        await expect(self.locator(".c7-clock")).toBeVisible();
+        const layout = async () => {
+          const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+          const avatar = await box('.c7-seat[data-seat="0"] .player-avatar');
+          const timer = await box(".c7-clock");
+          const draw = await box(".c7-draw");
+          const stop = await box(".c7-stop");
+          const hand = await box('.c7-seat[data-seat="0"] .c7-hand');
+          expect(draw.x + draw.width).toBeLessThan(avatar.x);
+          expect(stop.x).toBeGreaterThan(timer.x + timer.width);
+          expect(timer.x).toBeGreaterThan(avatar.x);
+          expect(Math.abs(timer.y + timer.height/2 - avatar.y - avatar.height/2)).toBeLessThan(5);
+          expect(hand.y).toBeGreaterThan(Math.max(draw.y + draw.height, stop.y + stop.height));
+          const board = await box(".c7-board");
+          expect(board.y + board.height - hand.y - hand.height).toBeLessThan(18);
+        };
+        await layout();
         await expect(self.locator(".c7-effect-card")).toBeVisible();
         await page.screenshot({path: info.outputPath("quatre.png"), scale:"css"});
         await page.setViewportSize({width:800,height:360});
         await expectScreenFits(page);
+        await layout();
         await page.screenshot({path: info.outputPath("paysage.png"), scale:"css"});
         await page.setViewportSize({width:360,height:780});
         await click("Piocher");
+        await expect(page.locator(".c7-effect, .c7-callout")).toHaveCount(0);
         await self.click();
+        await expect(page.locator(".c7-effect, .c7-callout")).toHaveCount(0);
         await expect(page.locator(".c7-clock")).toHaveText(/4[45] s/);
-        await expect(page.locator(".c7-effect")).toContainText("3 pioches restantes");
+        await expect(self.locator(".c7-forced")).toHaveText("3");
         await click("Piocher");
-        await page.locator('.c7-seat[data-seat="3"]').click();
-        await expect(page.locator('.c7-seat[data-seat="3"] .c7-effect-card')).toBeVisible();
-        await expect(page.locator(".c7-effect")).toContainText("1 pioche restante");
-        await page.waitForTimeout(1000);
+        await expect(self.locator(".c7-queued")).toHaveCount(1);
+        await expect(self.locator(".c7-forced")).toHaveText("2");
+        await expect(page.locator(".c7-seat:enabled")).toHaveCount(0);
+        await page.waitForTimeout(800);
+        await page.screenshot({path:info.outputPath("attente.png"),scale:"css"});
+        await click("Piocher");
+        await expect(self.locator('.c7-hand [data-kind="chance"]')).toBeVisible();
+        await expect(self.locator(".c7-forced")).toHaveText("1");
+        await click("Piocher");
+        await expect(self.locator(".c7-queued")).toHaveCount(0);
+        const bot = page.locator('.c7-seat[data-seat="3"]');
+        await bot.click();
+        await expect(bot.locator(".c7-clock")).toBeVisible();
+        await expect(bot.locator(".c7-forced")).toHaveText("1");
+        await page.waitForTimeout(850);
         await page.screenshot({path: info.outputPath("cascade.png"), scale:"css"});
         await expect(page.locator(".c7-draw")).toBeVisible({timeout:6000});
-        await expect(page.locator(".c7-effect")).toContainText("2 pioches restantes");
-        await click("Piocher");
-        await click("Piocher");
+        await click("Stop");
         await expect(page.locator(".round-results")).toBeVisible();
         await click("Gérer la table");
         await page.screenshot({path: info.outputPath("gestion.png"), scale:"css"});
@@ -261,12 +291,9 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
       await effect.evaluate(async element => {
         const animation = element.getAnimations()[0];
         await animation.ready;
-        const timing = animation.effect!.getTiming();
-        const frames = (animation.effect as KeyframeEffect).getKeyframes();
-        if (Number(timing.duration) * (frames[2].computedOffset - frames[1].computedOffset) < 2999.99)
-          throw new Error("Panneau visible moins de trois secondes");
+        if (animation.effect!.getTiming().duration !== 2000) throw new Error("Durée attendue de deux secondes");
       });
-      await page.waitForTimeout(3050);
+      await page.waitForTimeout(1300);
       await expect(effect).toHaveCSS("opacity", "1");
       await page.screenshot({ path: info.outputPath(draw === 7 ? "sept.png" : "doublon.png"), scale: "css" });
       await expect(page.locator(".round-results")).toBeVisible();
