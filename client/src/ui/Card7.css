@@ -95,8 +95,12 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
   border-radius: min(6vw, 36px);
   box-shadow: inset 0 0 22px #0006, 0 0 0 1px #b27724;
   container-type: size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
   font: bold 1rem Georgia, serif;
 }
+.c7-board { position: relative; grid-row: 2; container-type: size; }
 .c7-table .c7-seat {
   --size: min(8.7cqw, 5cqh, 54px);
   position: absolute;
@@ -177,7 +181,6 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 }
 .c7-seat .c7-hand[data-full] { --size: min(5.2cqw, 2.85cqh, 32px); }
 .c7-table .c7-seat[data-seat="0"] .c7-hand:not([data-full]) { --size: min(11.5cqw, 7cqh, 68px); }
-:is(.c7-seat, .result-cards) .c7-card[data-kind="minus"] { background: #78172b; color: #fff9e6; }
 :is(.c7-seat, .result-cards) .c7-card[data-kind="chance"] { background: #006a70; color: #fff9e6; }
 .c7-card[data-kind="back"]::before {
   content: "";
@@ -190,7 +193,7 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 .c7-card[data-kind="back"]::after { display: none; }
 .c7-card[data-kind="back"] { background: var(--fan), #061932; color: var(--gold); }
 .c7-card[data-kind="back"] b { font-style: italic; }
-.c7-card:is([data-kind="minus"],[data-kind="half"]) { color: #881326; font-size: calc(var(--size) * .43); }
+.c7-card:is([data-kind="minus"],[data-kind="half"]) { background: linear-gradient(145deg, #ffc563, #f47a19); color: #381b04; font-size: calc(var(--size) * .43); }
 .c7-card[data-kind="chance"] { color: #007870; }
 .c7-card[data-kind="last"] { color: #ab4805; }
 .c7-card[data-kind="four"] { color: #561970; }
@@ -257,7 +260,7 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 }
 
 .c7-rn { position: absolute; top: 6%; left: calc(50% + 21px); color: var(--gold); font: bold 10px Arial; }
-.c7-forced { position: absolute; top: 100%; width: 100%; text-align: center; }
+.c7-forced { color: #fff; margin-top: 2px; }
 .c7-progress { height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: max(14px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom)); }
 .c7-progress > * { max-width: 520px; margin: 0 auto 9px; }
 .c7-progress :is(h1,h2) { font-family: Georgia,serif; color: var(--gold); font-size: 28px; letter-spacing: 0; }
@@ -280,18 +283,20 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 }
 
 .c7-motion {
-  position: absolute;
-  inset: 0;
+  grid-row: 1;
   pointer-events: none;
   z-index: 2;
-  overflow: hidden;
-  border-radius: inherit;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 3px;
+  max-height: 23cqh;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
+.c7-motion:has(.c7-effect, .c7-callout) { padding: 4px 8px; pointer-events: auto; }
+.c7-batch > div { pointer-events: none; }
 .c7-batch { display: contents; }
 .c7-batch > div:not(:has(.c7-callout)) { position: absolute; inset: 0; }
 .c7-flight {
@@ -305,35 +310,50 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 .c7-callout {
   position: relative;
   z-index: 1;
-  display: grid;
-  padding: .5em 1em;
-  max-width: 82cqw;
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  padding: .32em .7em;
+  max-width: 90cqw;
   overflow-wrap: anywhere;
   color: #fff3cc;
   background: #092841;
   border: 2px solid var(--gold);
   border-radius: 14px;
   opacity: 0;
-  font: bold clamp(16px, 3.2cqh, 26px)/1.2 Georgia, serif;
+  font: bold clamp(13px, min(2.45cqh, 4.7cqw), 22px)/1.2 Georgia, serif;
   box-shadow: 0 6px 20px #0009;
 }
 .c7-callout small { font-size: .72em; }
 [data-move="seven"] .c7-callout { background: var(--metal); color: var(--ink); box-shadow: 0 0 32px #ffc543b0; }
 [data-move="save"] .c7-callout { background: #006a70; }
-[data-move="out"] .c7-callout { font-size: clamp(16px, 2.7cqh, 23px); background: #791d31; border-color: #ffad94; }
+[data-move="out"] .c7-callout { font-size: clamp(14px, min(2.45cqh, 4.7cqw), 22px); background: #791d31; border-color: #ffad94; }
 .c7-callout i { position: absolute; left: 50%; top: 50%; width: 7px; height: 12px; background: #ffe083; box-shadow: 0 0 6px #f4ba4e; opacity: 0; }
 .c7-callout i:nth-child(odd) { background: #fff7db; width: 5px; height: 5px; border-radius: 50%; }
 @media (prefers-reduced-motion: reduce) { .c7-flight { display: none; } }
 
 .c7-actions button:disabled { opacity: .58; }
-.c7-effect-card { position: absolute; left: 3%; top: 0; filter: drop-shadow(0 1px 5px #f4cb69); }
+.c7-effect-cards {
+  position: absolute;
+  right: calc(50% + min(3cqh, 26px));
+  top: calc(2px + min(4cqh, 34px));
+  translate: 0 -100%;
+  display: flex;
+  flex-direction: row-reverse;
+  max-width: 37%;
+  gap: 12px;
+}
+.c7-effect-card { position: relative; min-width: 0; filter: drop-shadow(0 1px 4px #f4cb69); }
+.c7-effect-card b {
+  position: absolute; top: 0; right: 85%; background: #102844; color: white;
+  border: 1px solid var(--gold); border-radius: 50%; min-width: 1.4em;
+  font: bold 12px/1.4 system-ui;
+}
 .c7-effect { width: max-content;
   max-width: 95%; padding: 5px 8px; border-radius: 9px; background: #051a32; color: #ffdf97;
   border: 1px solid var(--rail); text-align: center; font: bold clamp(11px,3.3cqw,16px)/1.15 system-ui; pointer-events: none; }
-.c7-table:has(.c7-effect) .c7-piles { top: 41%; --size: min(10cqw,5.5cqh,60px); }
 @container (aspect-ratio > 1/1) {
-  .c7-table:has(.c7-effect) .c7-piles { top: 37%; }
-  .c7-effect { font-size: min(3.2cqh,16px); padding: 2px 6px; }
+  .c7-effect { display: flex; flex-wrap: wrap; gap: .6em; font-size: clamp(11px,3.2cqh,16px); padding: 2px 6px; }
 }
 
 .c7-medals { display: grid; grid-template-columns: repeat(auto-fit,minmax(137px,1fr)); gap: 9px; }
@@ -349,9 +369,12 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 .c7-progress .directory-ranking button { padding: 0; gap: 1px; border: 0; background: transparent; color: inherit; font-size: inherit; }
 .c7-progress .directory-ranking :is(th,td) { border-color: #b48b4866; height: 40px; }
 .c7-progress .directory-ranking a { color: inherit; }
-.c7-table:has(.c7-effect) .c7-forced { top: auto; bottom: 100%; }
-.c7-table .c7-effect-card { --size: min(7cqw,4.4cqh,48px); }
-.c7-table .c7-effect-card:has(~ .c7-effect-card) { left: 18%; }
+.c7-table .c7-effect-card { --size: min(7cqw,3.8cqh,32px); }
+@container (aspect-ratio > 1/1) {
+  .c7-effect-cards { top: calc(2px + min(5cqh, 32px)); right: calc(50% + min(4cqh, 26px)); }
+  .c7-table .c7-effect-card { --size: min(6cqh, 30px); }
+  .c7-effect-card b { font-size: 10px; }
+}
 
 [data-cardz-game="card7"] .result-cards { --size: clamp(14px, 4.8vw, 29px); align-items: center; }
 [data-cardz-game="card7"] .result-cards .c7-card { max-width: 16%; }
@@ -365,3 +388,18 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 [data-cardz-game="card7"] .round-results :is(.result-variant-tiles,.hub-option-tiles) button:not([data-bot-difficulty]):not([data-active="true"]):not([aria-expanded="true"]):not([aria-pressed="true"]),
 [data-cardz-game="card7"] .result-ranking-mode { background: #193956; border-color: var(--rail); color: #fff7e2; }
 [data-cardz-game="card7"] .round-results :is(.score-ranking td, .score-ranking th, .result-hand, .lobby-chat) { border-color: #b48b4899; }
+
+.home-page[data-game="card7"] .lobby-heading .result-manage-table {
+  display: grid; place-items: center; min-width: 40px; min-height: 40px;
+  margin-left: auto; background: var(--ink); color: var(--gold); border: 1px solid var(--rail); border-radius: 10px;
+}
+[data-cardz-game="card7"] .result-configuration .threshold-setting { margin-block: 6px; }
+[data-cardz-game="card7"] .result-configuration .threshold-setting span { color: var(--gold); }
+[data-cardz-game="card7"] .result-configuration .result-manage-table { width: 100%; min-height: 38px; border-color: var(--rail); }
+.c7-champions {
+  display: flex; align-items: center; gap: 12px; justify-content: center;
+  text-align: center; padding: 6px 12px; margin-block: 4px; border: 1px solid #fff4bf;
+  background: var(--metal); color: var(--ink); border-radius: 10px; overflow-wrap: anywhere;
+  font: bold clamp(15px, 2.4dvh, 23px)/1.15 Georgia, serif;
+}
+.c7-champions strong { font: 800 11px/1.25 system-ui; text-transform: uppercase; letter-spacing: .12em; }

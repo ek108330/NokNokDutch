@@ -1,6 +1,6 @@
 import { botDelay, counters } from "../../../shared/card7/engine";
 import { Card7Table } from "./Card7";
-import { automatic, choose, createCard7, project } from "../../../shared/card7/view";
+import { advanceRound, automatic, choose, createCard7, project } from "../../../shared/card7/view";
 import { selectedGame } from "../config/games";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY } from "../../../shared/botDifficulty";
@@ -182,6 +182,10 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
     });
   }
 
+  function removeBot(id: string) {
+    setHub(current => ({ ...current, players: current.players.filter(player => player.id !== id || !player.isBot) }));
+  }
+
   function settingsForNext(options: HubOptions) {
     setHub((current) => applyOptions(current, options));
   }
@@ -246,7 +250,9 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       onStartNextRound={(number) => update(hub.id, (state) => scheduleNextRound(state, number, performance.now(), !!hub.isUnranked))} />;
   }
 
-  if (card7) return <Card7Table playSound={playSound} hub={hub} view={project(card7)} playerId={owner.id} settings={<>{settings}{storageNotice}</>}
+  if (card7) return <Card7Table playSound={playSound} hub={hub} view={project(card7)} playerId={owner.id}
+    management={card7.phase === "results" ? { members: hub.players, botDifficulty: hub.botDifficulty,
+      onRemove: removeBot, onAddBot: hub.players.length < hub.maxPlayers ? addBot : undefined } : undefined} settings={<>{settings}{storageNotice}</>}
     onTogglePause={() => {
       if (hub.manualPause) {
         const elapsed = Date.now() - hub.manualPause.startedAt;
@@ -256,6 +262,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
     }}
     onToggleOption={option => option === "botDifficulty" ? cycleDifficulty() : settingsForNext({ [option]: !hub[option] })}
     online={false} quit={() => onRequestLeave(() => close())} send={choice => {
+      if (typeof choice === "object" && "goal" in choice) return setHub({ ...hub, endThreshold: choice.goal });
       if (typeof choice === "object" && "seconds" in choice) return setHub({ ...hub, seconds: choice.seconds });
       if (typeof choice === "object" && "replay" in choice && card7.phase === "finished") {
         const restart = { ...hub, endThreshold: choice.replay, gameNumber: hub.gameNumber + 1, clockVersion: hub.clockVersion + 1 };
@@ -264,8 +271,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
         return;
       }
       const next = structuredClone(card7);
-      if (choice === "next") next.settings.seconds = hub.seconds ?? 30;
-      if (choose(next, owner.id, choice, Date.now())) setCard7(next);
+      if (choice === "next" ? advanceRound(next, hub, Date.now()) : choose(next, owner.id, choice, Date.now())) setCard7(next);
     }} />;
   return <main className="home-page" data-theme={theme} data-game={hub.gameId} data-hub-lobby>
     <header className="top-bar home-top-bar"><div className="brand"><HomeLogo game={selectedGame(hub.gameId)} /></div>{settings}</header>
@@ -277,9 +283,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
         onStart={() => hub.gameId === "card7" ? setCard7(createCard7(hub, Date.now())) : begin({ ...hub, gameStarted: true })}
         onLeave={() => { void close(); }} onAddBot={addBot} onUpdate={(variants, endThreshold, options) => {
           setHub((current) => applyOptions({ ...current, variants, endThreshold }, options));
-        }} onCycleBotDifficulty={cycleDifficulty} onRemove={(id) => {
-          setHub((current) => ({ ...current, players: current.players.filter((player) => player.id !== id || !player.isBot) }));
-        }} onDecision={() => {}} />
+        }} onCycleBotDifficulty={cycleDifficulty} onRemove={removeBot} onDecision={() => {}} />
     </div>
   </main>;
 }

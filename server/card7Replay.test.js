@@ -20,7 +20,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
     const { decision, options, saving } = hub.card7;
     if (saving) await new Promise(resolve => setImmediate(resolve));
     else if (!decision) action(players[0], "next");
-    else action(players[decision.seat], options.length ? { targetId: options[0] } : hub.card7.players[decision.seat].drawn ? "stop" : "draw");
+    else action(players[decision.seat], options.length ? { targetId: options[0] } : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw");
   }
   assert.equal(hub.card7.phase, "finished");
   action(players[0], "replay");
@@ -47,13 +47,17 @@ test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second l
   const hub = { id: "room", players, gameNumber: 1 };
   const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
   tables.begin(hub);
-  for (let i=0; i<10 && hub.card7.decision; i++) {
+  for (let i=0; i<100 && hub.card7.decision; i++) {
     const { decision, version, options } = hub.card7;
     const player = players[decision.seat];
-    const choice = options.length ? { targetId: options[0] } : hub.card7.players[decision.seat].drawn ? "stop" : "draw";
+    const choice = options.length ? { targetId: options[0] } : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw";
     tables.action({ hub, player }, { version, hubId: hub.id, gameNumber: 1, choice });
   }
   const request = { version: hub.card7.version, hubId: hub.id, gameNumber: 1, choice: "next" };
+  tables.action({hub, player:players[1]}, {...request, choice:{goal:300}});
+  assert.equal(hub.endThreshold, undefined);
+  tables.action({hub, player:players[0]}, {...request, choice:{goal:300}});
+  assert.equal(hub.endThreshold, 300);
   tables.action({hub, player:players[1]}, {...request, choice:{seconds:45}});
   assert.deepEqual(hub.card7.proposals,[{playerId:"B",variant:45}]);
   tables.action({hub, player:players[0]}, {...request, choice:{seconds:45}});

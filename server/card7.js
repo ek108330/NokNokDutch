@@ -1,6 +1,6 @@
 const { applyNextOptions } = require("./hubManager");
-const { createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
-const { botDelay, leave, nextRound } = require("../shared/card7/engine.ts");
+const { advanceRound, createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
+const { botDelay, leave } = require("../shared/card7/engine.ts");
 
 function card7Tables(getHub, broadcast, save, replaceBots) {
   const games = new WeakMap();
@@ -112,6 +112,12 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
         (request.choice === "next" && !player.isHost && !(Date.now() >= entry.nextAt))) return;
     const choice = request.choice;
+    if (goals.includes(choice?.goal)) {
+      if (!player.isHost || entry.pending || entry.game.phase !== "results") return;
+      hub.endThreshold = choice.goal;
+      broadcast();
+      return;
+    }
     if (durations.includes(choice?.seconds)) {
       if (!["results", "finished"].includes(entry.game.phase)) return;
       if (player.isHost) {
@@ -143,15 +149,13 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     if (request.choice === "next") {
       if (entry.pending || hub.seatingFriends || entry.game.phase !== "results" ||
           hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
-      const arrivals = hub.players.filter(p => !entry.game.players.some(seat => seat.id === p.id && seat.status !== "left"));
       const now = Date.now();
-      entry.game.settings.seconds = hub.seconds ?? 30;
-      if (!nextRound(entry.game, now, Math.random, arrivals.map(p => p.id))) return;
+      if (!advanceRound(entry.game, hub, now)) return;
       entry.proposals = [];
       applyNextOptions(hub);
       entry.started = now;
       entry.ratings = ratings(hub);
-      for (const p of arrivals) if (p.accountId && !p.isBot) entry.accounts.set(p.id, p.accountId);
+      for (const p of hub.players) if (p.accountId && !p.isBot) entry.accounts.set(p.id, p.accountId);
       broadcast();
       return;
     }

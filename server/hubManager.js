@@ -604,6 +604,7 @@ function removeHubGuest(socketId, hubId, playerId) {
   const current = findPlayerHub(socketId);
   if (!current?.player.isHost || current.hub.id !== hubId || current.hub.gameFinished) return null;
   const { hub } = current;
+  if (hub.gameId === "card7" && hub.gameStarted && hub.resultsRound === undefined) return null;
   const index = hub.players.findIndex(({ id, isHost }) => id === playerId && !isHost);
   if (index === -1) return null;
   const [guest] = hub.players.splice(index, 1);

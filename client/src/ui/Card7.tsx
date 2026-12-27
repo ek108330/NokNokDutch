@@ -92,8 +92,8 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   }, [at, online, sequence, playSound, view.motion]);
   const effects = new Set(motion.batches.flatMap(batch => batch.moves
     .filter(move => move.kind !== "discard").map(move => explanation(move.card))));
-  const current = pending ?? view.effects.at(-1)?.card;
-  if (current) effects.add(explanation(current));
+  if (pending) effects.add(explanation(pending));
+  for (const effect of view.effects) effects.add(explanation(effect.card));
   effects.delete(undefined);
   const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending ? mine ? "Choisis une cible" : name(actor!.id) + " choisit" :
     actor ? name(actor.id) + " joue" : "";
@@ -136,7 +136,6 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
         return <>
           {seat && <HandCards player={seat} />}
           {rows.find(row => row.id === id)?.bonus && <small>+15</small>}
-          {seat?.status === "out" && <small>Éliminé</small>}
         </>;
       },
     };
@@ -151,14 +150,19 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
       proposals={view.proposals} proposalPlayerName={name} canEditVariants={canEdit}
       toggleVariant={seconds => send({ seconds })} proposeVariant={online && !paused ? seconds => send({ seconds }) : undefined}
       options={{ ...hub, ...hub.nextOptions }} hostHasAccount={!!member(hub.hostId)?.accountId}
+      onThresholdChange={value => {
+        const goal = goals.find(g => g === value);
+        if (goal) send({ goal });
+      }}
       onToggleOption={canEdit ? onToggleOption : undefined} thresholds={goals}
       canStartNext={showStart && canStart} showStartNext={showStart} startNext={() => send("next")}
       onLeave={quit} soloContinuation={false} gameFinished={phase === "finished"} canRestart={canEdit && canStart}
-      onRestart={threshold => send({ replay: goals.find(goal => goal === threshold) ?? 100 })} />;
+      onRestart={threshold => send({ replay: goals.find(goal => goal === threshold) ?? 200 })} />;
   }
   const resume = hub.manualPause?.resumeAt;
   return <main className="game-screen table-screen c7-screen">
     <section className="c7-table" aria-label="Table Card7">
+      <div className="c7-board">
         {players.map((player, index) => {
           const info = member(player.id);
           const emoji = visible.get(player.id);
@@ -173,9 +177,13 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
             {enabled && emoji && <span className="table-emoji" role="status" key={emoji.until}
               aria-label={name(player.id) + " · " + emojis[emoji.emoji].label}>{emojis[emoji.emoji].symbol}</span>}
             {info?.rating !== undefined && <RatingBadge className="c7-rn" rating={info.rating} ratingAt={info.ratingAt} showLabel />}
-            {view.effects.filter(e => e.player === player.id).map(e =>
-              <span className="c7-effect-card" key={e.card.id}><Face card={e.card} /></span>)}
-            {pending && actor === player && <span className="c7-effect-card"><Face card={pending} /></span>}
+            <span className="c7-effect-cards">
+              {view.effects.filter(e => e.player === player.id).map(e =>
+                <span className="c7-effect-card" key={e.card.id}><Face card={e.card} />
+                  <b aria-hidden="true">{e.remaining}</b>
+                </span>)}
+              {pending && actor === player && <span className="c7-effect-card"><Face card={pending} /></span>}
+            </span>
             <PlayerAvatar id={info?.accountId ?? player.id} name={name(player.id)} accountId={info?.accountId}
               initials={info?.initials} style={info?.avatarStyle} isBot={info?.isBot} botIndex={info?.botIndex} mini />
             <span className="c7-name"><b>{name(player.id)}</b> · <strong>{player.total} pts</strong></span>
@@ -187,21 +195,25 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           </button>;
         })}
         <div className="c7-piles">
-          {view.forced > 0 && <small className="c7-forced">Pioches forcées · {view.forced}</small>}
           <div>Pioche<Face /><b>{view.count}</b></div>
           <div>Défausse{view.discard ?
             <Face card={view.discard} /> : <span className="c7-card c7-empty" />}</div>
         </div>
-        <Card7Motion {...motion} online={online} name={name} face={card => <Face card={card} />}>
-          {effects.size > 0 && <aside className="c7-effect" role="status">
-            {Array.from(effects, text => <div key={text}>{text}</div>)}
-          </aside>}
-        </Card7Motion>
         <div className="c7-actions">
-          {mine && !pending ? <button className="c7-stop" disabled={actor.drawn === false} onClick={() => send("stop")}>Stop</button> : <span role="status">{status}</span>}
+          {mine && !pending ? <button className="c7-stop" disabled={decision?.forced || actor.drawn === false} onClick={() => send("stop")}>Stop</button> : <span role="status">{status}</span>}
           {decision && !hub.hostPause && <Timer deadline={decision.deadline} online={online} />}
           {mine && !pending && <button className="c7-draw" onClick={() => send("draw")}>Piocher</button>}
         </div>
+      </div>
+      <Card7Motion {...motion} online={online} name={name} face={card => <Face card={card} />}>
+          {effects.size > 0 && <aside className="c7-effect" role="status">
+            {Array.from(effects, text => <div key={text}>{text}</div>)}
+            {view.effects.map(e => <div key={e.card.id} className="c7-forced">
+              {name(e.player)} · {e.card.kind === "four" ? "×4" : "Dernière"} · {e.remaining === 0 ? "Résolution en cours" :
+                e.remaining === 1 ? "1 pioche restante" : e.remaining + " pioches restantes"}
+            </div>)}
+          </aside>}
+      </Card7Motion>
         {guide && !paused && <aside id={guideId} className="c7-guide">
           <button onClick={() => setGuideRound(undefined)}>Fermer</button>
           {faces.filter(c => c.kind !== "number" && (c.kind !== "minus" || c.value === 2)).map(card =>
@@ -228,7 +240,7 @@ export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () =>
     <div className="rules-content"><section>
       <h2>Piocher ou Stop ?</h2>
       <p>Pioche une carte ou sécurise tes points. Un doublon élimine et vaut zéro. Sept numéros distincts terminent la manche et donnent 15 points de bonus. Les autres joueurs en lice gardent leurs points.</p>
-      <p>Quand le temps expire, tu t’arrêtes ou ta cible est choisie au hasard. Le meilleur cumul gagne à la fin de la manche où le seuil est atteint. Les égalités sont partagées.</p>
+      <p>Quand le temps expire, tu t’arrêtes ou ta cible est choisie au hasard. Pour une pioche imposée, la carte est tirée automatiquement. Le meilleur cumul gagne à la fin de la manche où le seuil est atteint. Les égalités sont partagées.</p>
       <h2>Simuler une manche</h2>
       <p>Choisis jusqu’à sept numéros et les malus reçus. On divise avant de soustraire, avec arrondi inférieur et minimum zéro.</p>
       <div className="c7-samples">{faces.slice(0,19).map(card => {
@@ -243,7 +255,9 @@ export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () =>
         "Quatre à la suite — la cible pioche quatre fois, sauf élimination ou fin de manche.",
         "Seconde chance — défausse les deux numéros identiques et cette protection. Toute protection supplémentaire passe à un adversaire sans protection.",
       ][index]}</p>)}
-      <p>Attribue les malus et les pioches forcées aux adversaires encore en lice. Sans cible, défausse la carte. Chaque effet se résout avant de reprendre une série.</p>
+      <p>Choisis un joueur en lice, toi compris, pour un malus ou une pioche imposée. Si tu es seul, la carte te revient automatiquement.</p>
+      <p>La cible pioche elle-même avec un nouveau chronomètre à chaque carte. Résous chaque nouvelle action avant de reprendre la série. Le tour revient ensuite au joueur suivant celui qui a déclenché la première action.</p>
+      <p>Chaque manche commence avec 94 cartes mélangées et une défausse vide. Si la pioche s’épuise, un paquet complet est mélangé sans toucher aux cartes en jeu.</p>
     </section></div>
   </main>;
 }

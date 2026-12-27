@@ -1413,7 +1413,7 @@ function App() {
                 {offlineAvailable && <p role="status">{onlineSignal ? "Serveur indisponible" : "Hors ligne"}</p>}
                 <button className="primary-button" type="button" onClick={() => {
                     const table = makeOfflineTable(account ? { ...account, accountId: account.id } : offlineIdentity());
-                    if (card7) Object.assign(table.hub, { gameId: "card7", seconds: 30, isUnranked: true });
+                    if (card7) Object.assign(table.hub, { gameId: "card7", endThreshold: 200, seconds: 30, isUnranked: true });
                     setOfflineTable({ ...table, localOnly: card7 || offlineMode });
                   }}>
                   Créer un hub hors ligne

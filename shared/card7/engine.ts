@@ -9,7 +9,6 @@ type Player = {
   status: "active" | "stopped" | "out" | "left";
   stats: ReturnType<typeof counters>;
   cards: Card[];
-  // Display only. The actual duplicate stays in the discard pile.
   eliminationCard?: Extract<Card, { kind: "number" }>;
   voluntary?: boolean;
   drawn?: boolean;
@@ -22,10 +21,11 @@ export type Move = {
   card: Card;
 };
 type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; effect?: { player: string; card: Card } };
-type Decision = { seat: number; deadline: number; targetCard?: Card };
+type Decision = { seat: number; deadline: number; forced?: boolean; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
 type Settings = { goal: 100 | 200 | 300; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
+  deckOffset?: number;
   panelUntil?: number;
   motion?: { at: number; moves: Move[] };
   settings: Settings;
@@ -53,7 +53,7 @@ function deal(game: Game, now: number, random: () => number) {
 }
 
 export function start(ids: string[], now: number, random: () => number,
-  settings: Settings = { goal: 100, seconds: 30 }): Game {
+  settings: Settings = { goal: 200, seconds: 30 }): Game {
   if (ids.length < 2 || ids.length > 6 || new Set(ids).size !== ids.length ||
       ids.some(id => !id) || ![100, 200, 300].includes(settings.goal) ||
       ![15, 30, 45, 60].includes(settings.seconds)) throw new Error("Configuration Card7 invalide");
@@ -67,8 +67,8 @@ export function start(ids: string[], now: number, random: () => number,
 }
 
 function eligible(game: Game, seat: number, card: Card) {
-  return game.players.filter((player, index) => index !== seat && player.status === "active" &&
-    (card.kind !== "chance" || !player.cards.some(item => item.kind === "chance")));
+  return game.players.filter((player, index) => player.status === "active" &&
+    (card.kind !== "chance" || (index !== seat && !player.cards.some(item => item.kind === "chance"))));
 }
 
 export function targets(game: Game) {
@@ -101,12 +101,15 @@ function move(game: Game, kind: Move["kind"], seat: number, card: Card) {
 }
 
 function assign(game: Game, card: Card, seat: number, source: number) {
+  const stats = game.players[source].stats;
+  if (card.kind === "four" || card.kind === "last") stats[card.kind]++;
+  if (card.kind === "minus" || card.kind === "half") stats.sent++;
   recordMove(game, { kind: "assign", player: game.players[seat].id, source: game.players[source].id, card });
   if (card.kind === "last" || card.kind === "four") {
     move(game, "discard", seat, card);
     game.discard.push(card);
     // Resolve nested cards before continuing the suspended sequence.
-    const effect = { player: game.players[source].id, card };
+    const effect = { player: game.players[seat].id, card };
     game.stack.push({ seat, effect, action: card.kind === "last" ? "stop" : "survived" });
     const count = card.kind === "last" ? 1 : 4;
     for (let i = 0; i < count; i++) game.stack.push({ seat, action: "draw", forced: true, effect });
@@ -156,18 +159,26 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
       player.cards = player.cards.filter(item => item !== duplicate && item !== chance);
       game.discard.push(duplicate, card, chance);
     } else {
-      game.discard.push(card);
       player.eliminationCard = card;
       move(game, "out", seat, card);
-      move(game, "discard", seat, card);
       player.status = "out";
     }
   } else if (card.kind === "chance" && !chance) player.cards.push(card);
+  else if (card.kind !== "chance" && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
   else if (eligible(game, seat, card).length) game.decision = { seat, deadline, targetCard: card };
   else {
     move(game, "discard", seat, card);
     game.discard.push(card);
   }
+}
+
+function refill(game: Game, random: () => number) {
+  // Copies from a new pack must remain distinct from all cards still on the table.
+  const cards = deck();
+  const offset = (game.deckOffset ?? 0) + cards.length;
+  game.deckOffset = offset;
+  for (const card of cards) card.id += offset;
+  game.stock = shuffle(cards, random);
 }
 
 function resolve(game: Game, now: number, random: () => number) {
@@ -187,17 +198,19 @@ function resolve(game: Game, now: number, random: () => number) {
       continue;
     }
     if (player.status !== "active") continue;
-    if (task.forced) player.stats.forced++;
+    if (task.forced) {
+      // Leave this draw on top until the player acts or the clock expires.
+      game.stack.push(task);
+      game.decision = { seat: task.seat, deadline, forced: true };
+      return;
+    }
     if (task.action === "stop") {
       player.status = "stopped";
       continue;
     }
-    if (!game.stock.length) {
-      game.stock = shuffle(game.discard, random);
-      game.discard = [];
-    }
-    const card = game.stock.pop();
-    if (!card) throw new Error("Pioche Card7 épuisée");
+    if (!game.stock.length) refill(game, random);
+    const card = game.stock.pop()!;
+    if (!game.stock.length) refill(game, random);
     receive(game, task.seat, card, deadline, !!task.initial);
   }
 }
@@ -215,21 +228,23 @@ export function play(game: Game, command: Command, now: number, random: () => nu
     const id = command.action === "target" ? command.targetId : options[Math.floor(random() * options.length)];
     if (!options.includes(id)) return false;
     game.motion = { at: now, moves: [] };
-    const stats = game.players[seat].stats;
-    if (targetCard.kind === "four" || targetCard.kind === "last") stats[targetCard.kind]++;
-    if (targetCard.kind === "minus" || targetCard.kind === "half") stats.sent++;
     assign(game, targetCard, game.players.findIndex(player => player.id === id), seat);
   } else {
     if (!["draw", "stop", "timeout"].includes(command.action)) return false;
+    if (decision.forced) {
+      if (command.action === "stop") return false;
+      game.stack.pop();
+      game.players[seat].stats.forced++;
+    }
     if (command.action === "stop") {
       if (game.players[seat].drawn === false) return false;
       game.players[seat].voluntary = true;
     }
     game.motion = { at: now, moves: [] };
-    if (command.action === "draw" && game.players[seat].cards.filter(card => card.kind === "number").length === 6) {
+    if (!decision.forced && command.action === "draw" && game.players[seat].cards.filter(card => card.kind === "number").length === 6) {
       game.players[seat].stats.daring++;
     }
-    game.stack.push({ seat, action: command.action === "draw" ? "draw" : "stop" });
+    game.stack.push({ seat, action: decision.forced || command.action === "draw" ? "draw" : "stop" });
   }
   game.version++;
   game.decision = null;
@@ -240,6 +255,10 @@ export function play(game: Game, command: Command, now: number, random: () => nu
 export function leave(game: Game, id: string, now: number, random: () => number) {
   const player = game.players.find(item => item.id === id);
   if (!player || player.status === "left" || game.phase === "finished" || game.phase === "abandoned") return false;
+  if (game.phase === "results") {
+    player.status = "left";
+    return true;
+  }
   game.motion = { at: now, moves: [] };
   player.status = "left";
   game.version++;
@@ -252,6 +271,12 @@ export function leave(game: Game, id: string, now: number, random: () => number)
     }
     game.decision = null;
   }
+  if (!abandoned && game.decision?.targetCard && game.decision.targetCard.kind !== "chance" &&
+      game.players.filter(p => p.status === "active").length === 1) {
+    const { targetCard, seat } = game.decision;
+    game.decision = null;
+    assign(game, targetCard, seat, seat);
+  }
   if (abandoned) {
     game.phase = "abandoned";
     game.stack = [];
@@ -262,22 +287,23 @@ export function leave(game: Game, id: string, now: number, random: () => number)
 export function nextRound(game: Game, now: number, random: () => number, arrivals: string[] = []) {
   if (game.phase !== "results") return false;
   const seats = game.players.filter(player => player.status !== "left");
-  if (seats.length + arrivals.length > 6 || new Set(arrivals).size !== arrivals.length ||
+  if (!seats.length || seats.length + arrivals.length < 2 || seats.length + arrivals.length > 6 || new Set(arrivals).size !== arrivals.length ||
       arrivals.some(id => !id || seats.some(player => player.id === id))) return false;
   game.motion = { at: now, moves: [] };
   do { game.first = (game.first + 1) % game.players.length; }
   while (game.players[game.first].status === "left");
   game.first = seats.indexOf(game.players[game.first]);
   for (const player of game.players) {
-    const top = player.cards.at(-1);
-    if (top) game.motion.moves.push({ kind: "discard", player: player.id, card: top });
-    game.discard.push(...player.cards);
     player.cards = [];
     delete player.eliminationCard;
     player.drawn = player.voluntary = false;
     player.stats = counters();
     player.status = "active";
   }
+  game.stock = shuffle(deck(), random);
+  game.discard = [];
+  delete game.deckOffset;
+  delete game.panelUntil;
   game.players = seats;
   for (const id of arrivals) seats.push({ id, status: "active", drawn: false, cards: [], total: 0, stats: counters() });
   game.phase = "playing";

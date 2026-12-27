@@ -8,7 +8,7 @@ const labels = { seven: "Sept d’or ! +15", save: "Seconde chance", out: "Doubl
 
 function message({ kind, card }: Move) {
   if (kind === "seven" || kind === "out" || kind === "save") return labels[kind];
-  if (kind !== "assign") return "";
+  if (kind !== "assign" || card.kind === "four" || card.kind === "last") return "";
   return card.kind === "minus" ? "−" + card.value : card.kind === "number" ? "" : labels[card.kind];
 }
 
@@ -46,7 +46,7 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
     };
     const piles = table.querySelectorAll(".c7-piles .c7-card");
     const seats = Array.from(table.querySelectorAll<HTMLElement>(".c7-seat"));
-    const bounds = root.parentElement!.getBoundingClientRect();
+    const bounds = table.getBoundingClientRect();
     const point = (element: Element) => {
       const rect = element.getBoundingClientRect();
       return [rect.left + rect.width / 2 - bounds.left, rect.top + rect.height / 2 - bounds.top];
@@ -81,7 +81,7 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       const hand = seat.querySelector(".c7-hand")!;
       const destination = hand.querySelector('[data-card="' + card.id + '"]');
       const from = kind === "discard" ? hand : kind === "assign" ? seats.find(node => node.dataset.player === source) ?? hand : piles[0];
-      const to = kind === "discard" ? piles[1] : kind === "reveal" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? hand : destination ?? hand;
+      const to = kind === "discard" ? piles[1] : kind === "reveal" || kind === "assign" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? destination ?? hand : destination ?? hand;
       const [x,y] = point(from);
       const [u,v] = point(to);
       const pose = (a: number,b: number,angle: number,scale: number) =>

@@ -4,6 +4,7 @@ import { Check, Crown, Ellipsis, Search, UserRound, WifiOff, X } from "lucide-re
 import type { Hub, HubJoinRequest, HubOptions } from "../../../shared/hubTypes";
 import { VARIANT_LABELS } from "../game/variants";
 import EndThresholdSetting from "./EndThresholdSetting";
+import { ManageTableButton } from "./HubManagement";
 import HubOptionTiles from "./HubOptionTiles";
 import LobbyChat from "./LobbyChat";
 import PlayerAvatar from "./PlayerAvatar";
@@ -144,6 +145,8 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
     <section className="home-panel lobby-panel" aria-labelledby="lobby-title">
       <header className="lobby-heading">
         <h1 id="lobby-title">{hub.name}</h1>
+        {card7 && !settingsDisabled && <ManageTableButton lobby management={{ members: hub.players,
+          botDifficulty: hub.botDifficulty, onRemove, onAddBot: hub.players.length < hub.maxPlayers ? onAddBot : undefined }} />}
         <button type="button" className="lobby-ranking-mode" disabled={(card7 && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
           title={card7 && hub.isUnranked ? "Entraînement sans effet sur le RN" : undefined}
           aria-pressed={!!hub.isUnranked} aria-label={hub.isUnranked ? "Mode de classement : Non classé" : "Mode de classement : Classé"}

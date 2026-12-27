@@ -11,7 +11,7 @@ import { rankPlayers, type RoundResultView } from "../game/hands";
 
 import PlayingCard from "./PlayingCard";
 import PerimeterClock from "./PerimeterClock";
-import HubManagement, { InterruptConfirmation, type HubManagementOptions } from "./HubManagement";
+import { ManageTableButton, InterruptConfirmation, type HubManagementOptions } from "./HubManagement";
 import RatingChange from "./RatingChange";
 import RatingBadge from "./RatingBadge";
 import EndThresholdSetting from "./EndThresholdSetting";
@@ -31,6 +31,7 @@ type Props<Key extends string | number = string> = {
   result: ScoreSheet;
   variants: { key: Key; label: string; active: boolean }[];
   proposals?: { variant: Key; playerId: string }[];
+  onThresholdChange?: (value: Hub["endThreshold"]) => void;
   thresholds?: readonly number[];
   optionRules?: { card7?: boolean; rankingLocked?: boolean };
   members: ReadonlyMap<string, HubPlayer>;
@@ -170,7 +171,7 @@ function Ranking({ result, ratingDeltas, members, anonymousProfiles }: Pick<Prop
 }
 
 export default function RoundResults<Key extends string | number>({
-  variants, proposals = [], thresholds, optionRules,
+  variants, proposals = [], thresholds, onThresholdChange, optionRules,
   result, members, management, settings, chat, rewards, roundNumber, ratingDeltas, isUnranked, anonymousProfiles, remaining, waitingForNextRound, isHost, canEditVariants,
   options, hostHasAccount, onToggleOption, canStartNext, showStartNext, waitingNotice, countdown,
   playerId, gameUiVersion, proposalPlayerName,
@@ -178,16 +179,14 @@ export default function RoundResults<Key extends string | number>({
   onRestart, onInterrupt, onLeave, soloContinuation, canRestart, gameFinished,
 }: Props<Key>) {
   const interruptDialog = useRef<HTMLDialogElement>(null);
-  const managementDialog = useRef<HTMLDialogElement>(null);
   const theme = usePersonalTheme();
   const scorePane = useRef<HTMLDivElement>(null);
   const interruptTitle = useId();
   const optionsId = useId();
-  const managementTitle = useId();
   const [nextEndThreshold, setNextEndThreshold] = useState(result.endThreshold);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [managementOpen, setManagementOpen] = useState(false);
   const isFinal = result.gameWinnerIds.length > 0;
+  const champions = optionRules?.card7 && isFinal ? result.players.filter(p => result.gameWinnerIds.includes(p.id)) : [];
   const leave = (isHost || soloContinuation) && onLeave;
   const variantsDisabled = isHost ? !canEditVariants : !proposeVariant;
   const startLabel = isFinal ? "Nouvelle partie dans" : "Manche suivante dans";
@@ -215,6 +214,12 @@ export default function RoundResults<Key extends string | number>({
             {startLabel} <strong>{startSeconds}</strong>
           </p>}
           <div className="result-tools">{isUnranked && <span className="result-ranking-mode">Partie non classée</span>}{settings}</div>
+          {champions.length > 0 && <section className="c7-champions" aria-label="Victoire finale">
+            <Trophy aria-hidden="true" size={24} />
+            <div><strong>{champions.length === 1 ? "Victoire" : "Victoire partagée"}</strong>
+              {champions.map(p => <div key={p.id}>{p.pseudo} · <b>{p.totalScore} pts</b></div>)}
+            </div>
+          </section>}
           {chat && <div className="result-chat">{chat}</div>}
           {!isFinal && waitingForNextRound && <p role="status">Tu entreras en jeu à la prochaine manche.</p>}
           {waitingNotice}
@@ -262,11 +267,10 @@ export default function RoundResults<Key extends string | number>({
                   aria-label={isFinal ? "Options de la prochaine partie" : "Options de la prochaine manche"}>
                   <HubOptionTiles {...optionRules} options={options} withRanking hostHasAccount={hostHasAccount} onToggle={(option) => onToggleOption?.(option)} />
                 </fieldset>
-                {management && <button className="result-manage-table" type="button" aria-haspopup="dialog" onClick={() => {
-                  managementDialog.current?.showModal();
-                  setManagementOpen(true);
-                }}>Gérer la table</button>}
+                {onThresholdChange && !isFinal && <EndThresholdSetting thresholds={thresholds} label="Score objectif"
+                  value={result.endThreshold} onChange={onThresholdChange} disabled={!canEditVariants} />}
               </div>}
+              {management && (optionRules?.card7 || optionsOpen) && <ManageTableButton management={management} />}
             </div>
             {(isHost || showStartNext || soloContinuation) && (
               <div className="result-actions" data-leave={!!leave || undefined}>
@@ -285,11 +289,7 @@ export default function RoundResults<Key extends string | number>({
           </div>
         </section>
       </div>
-      {management && <dialog className="hub-management game-settings table-management-panel" ref={managementDialog} aria-labelledby={managementTitle}
-        onClose={() => setManagementOpen(false)}>
-        {managementOpen && <HubManagement {...management} titleId={managementTitle}
-          backLabel="Retour aux résultats" onBack={() => managementDialog.current?.close()} onClose={() => managementDialog.current?.close()} />}
-      </dialog>}
+
       {isHost && onInterrupt && <dialog className="hub-management game-settings" ref={interruptDialog} aria-labelledby={interruptTitle}>
         <InterruptConfirmation titleId={interruptTitle} onCancel={() => interruptDialog.current?.close()} onConfirm={() => {
           interruptDialog.current?.close();

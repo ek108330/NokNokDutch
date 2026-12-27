@@ -608,3 +608,21 @@ test("le relais chiffré vérifie les identités et ne transmet que l’envelopp
   removePlayer("encrypted-guest");
   assert.equal(resolveEncryptedRelay("encrypted-guest", data), null);
 });
+
+test("Card7 : seul l’hôte gère les bots au hub et entre les manches", () => {
+  const { hub: created } = createHub("host7", "Alice", undefined, false, undefined, undefined, { gameId: "card7" });
+  const hub = getHub(created.id);
+  assert.equal(hub.endThreshold, 200);
+  assert.ok(joinHub(hub.id, "guest7", "Bob"));
+  assert.equal(addHubBot("guest7", hub.id), false);
+  assert.ok(addHubBot("host7", hub.id));
+  const bot = hub.players.at(-1);
+  hub.gameStarted = true;
+  assert.equal(addHubBot("host7", hub.id), false);
+  assert.equal(removeHubGuest("host7", hub.id, bot.id), null);
+  hub.resultsRound = 1;
+  assert.equal(removeHubGuest("guest7", hub.id, bot.id), null);
+  assert.ok(removeHubGuest("host7", hub.id, bot.id));
+  assert.ok(addHubBot("host7", hub.id));
+  assert.notEqual(hub.players.at(-1).id, bot.id);
+});

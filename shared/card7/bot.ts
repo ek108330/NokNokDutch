@@ -4,13 +4,15 @@ import { targets, type Game } from "./engine.ts";
 
 // Count only exposed cards. Never inspect a future draw.
 export function botChoice(game: Game, level: BotDifficulty, random = Math.random) {
-  const { seat, targetCard } = game.decision!;
+  const { seat, targetCard, forced } = game.decision!;
+  if (forced) return "draw";
   const me = game.players[seat];
   const simple = level === "beginner" || level === "easy";
   const strategic = level === "expert";
   const advanced = strategic || level === "standard";
   if (targetCard) {
-    const ids = targets(game);
+    const ids = targets(game).filter(id => id !== me.id);
+    if (!ids.length) return { targetId: me.id };
     if (simple) return { targetId: ids[Math.floor(random() * ids.length)] };
     const priority = (id: string) => {
       const player = game.players.find(item => item.id === id)!;
@@ -28,22 +30,28 @@ export function botChoice(game: Game, level: BotDifficulty, random = Math.random
   if (level === "easy") return points >= 20 ? "stop" : "draw";
   const numbers = me.cards.flatMap(card => card.kind === "number" ? [card.value] : []);
   const protectedHand = me.cards.some(card => card.kind === "chance");
-  let risks = numbers.reduce((sum, n) => sum + Math.max(0, n - 1), 0);
-  let unknown = 94 - me.cards.length;
+  // A replenished stock contains every value again, including cards still in hands.
+  let risks = numbers.reduce((sum, n) => sum + Math.max(1, n), 0);
+  let unknown = 94;
+  function countVisible(cards: typeof me.cards) {
+    for (const card of cards) {
+      if (card.id < (game.deckOffset ?? 0)) continue;
+      unknown--;
+      if (card.kind === "number" && numbers.includes(card.value)) risks--;
+    }
+  }
+  countVisible(me.cards);
   if (advanced) {
     for (const other of game.players) {
       if (other === me) continue;
-      unknown -= other.cards.length;
-      for (const card of other.cards) if (card.kind === "number" && numbers.includes(card.value)) risks--;
+      countVisible(other.cards);
+      if (other.eliminationCard) countVisible([other.eliminationCard]);
     }
     const lead = Math.max(...game.players.filter(p => p !== me && p.status !== "left")
       .map(p => p.total + (p.status === "out" ? 0 : score(p.cards).points)));
     if (me.total + points >= game.settings.goal && me.total + points > lead) return "stop";
     if (lead >= game.settings.goal && me.total + points < lead) return "draw";
-    if (strategic && game.stock.length) {
-      unknown -= game.discard.length;
-      for (const card of game.discard) if (card.kind === "number" && numbers.includes(card.value)) risks--;
-    }
+    if (strategic) countVisible(game.discard);
   }
   if (protectedHand || !points) return "draw";
   const risk = risks / Math.max(1, unknown);

@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Users } from "lucide-react";
 import type { BotDifficulty, HubPlayer } from "../../../shared/hubTypes";
 import { BotDifficultyBadge } from "./BotDifficultyBadge";
 
@@ -38,6 +38,24 @@ export function InterruptConfirmation({ titleId, onCancel, onConfirm,
       </div>
     </section>
   );
+}
+
+export function ManageTableButton({ management, lobby = false }: { management: HubManagementOptions; lobby?: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [open, setOpen] = useState(false);
+  const close = () => dialog.current?.close();
+  return <>
+    <button className="result-manage-table" type="button" aria-haspopup="dialog" aria-label="Gérer la table"
+      title="Gérer la table" onClick={() => { dialog.current?.showModal(); setOpen(true); }}>
+      {lobby ? <Users size={19} aria-hidden="true" /> : "Gérer la table"}
+    </button>
+    <dialog className="hub-management game-settings table-management-panel" ref={dialog} aria-labelledby={title}
+      onClose={() => setOpen(false)}>
+      {open && <HubManagement {...management} titleId={title} backLabel={lobby ? "Retour au hub" : "Retour aux résultats"}
+        onBack={close} onClose={close} />}
+    </dialog>
+  </>;
 }
 
 export default function HubManagement({ members, botDifficulty, onRemove, onAddBot, titleId, onBack, onClose,
