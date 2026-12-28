@@ -1,4 +1,6 @@
 import { project } from "../../shared/card7/view.ts";
+import { addVisit, card7Round, newSession } from "../../shared/card7/session.ts";
+import { trackTableMatch, type TableMatch } from "../../shared/tableSession.ts";
 import { botChoice } from "../../shared/card7/bot.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -311,7 +313,38 @@ test("Card7 : les cinq stratégies ignorent l’ordre de la pioche", () => {
   act(game, "stop");
   assert.ok(nextRound(game, 0, random));
   assert.equal(game.history[0][0].stats.sent, 1);
+  assert.deepEqual(game.history[0][0].attacks, ["1"]);
+  assert.equal(game.players[0].attacks, undefined);
   assert.equal(game.players[0].stats.sent, 0);
+});
+
+test("Card7 : les bilans cumulent les tables, les séries et les pertes sans doubler une manche", () => {
+  const session = newSession();
+  const players = [{id:"0",pseudo:"Lou"}, {id:"1",pseudo:"Noé",accountId:"noe"}];
+  for (const lost of [false, false, true]) {
+    const game = setup([[4,5,6], [3]], [5]);
+    act(game, lost ? "draw" : "stop");
+    act(game, "stop");
+    const rows = game.history[0];
+    rows[1].attacks = ["0"];
+    const card7 = card7Round(rows[0], rows, players);
+    const matches: TableMatch[] = [];
+    for (let i=0; i<2; i++) trackTableMatch(matches, "card7", 1,
+      { number: 1, points: rows[0].points, roundWon: !lost, won: !lost, finished: !lost, card7 });
+    addVisit(session, matches);
+  }
+  assert.equal(session.games, 2);
+  assert.equal(session.rounds, 3);
+  assert.equal(session.bestRun, 2);
+  assert.equal(session.bestSafe, 2);
+  assert.equal(session.straights, 2);
+  assert.equal(session.stops, 2);
+  assert.equal(session.points, 44);
+  assert.equal(session.lost, 22);
+  assert.equal(session.worstLoss, 22);
+  assert.equal(session.out, 1);
+  assert.equal(session.attackers["account:noe"].count, 3);
+  assert.ok(session.elapsed > 0);
 });
 
 test("Card7 : après un départ, zéro pour la manche et arrivée au tour suivant", () => {

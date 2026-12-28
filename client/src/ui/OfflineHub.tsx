@@ -265,7 +265,9 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       if (hub.manualPause) {
         const elapsed = Date.now() - hub.manualPause.startedAt;
         setHub({ ...hub, manualPause: undefined });
-        if (card7.decision) setCard7({ ...card7, decision: { ...card7.decision, deadline: card7.decision.deadline + elapsed } });
+        if (card7.decision) setCard7({ ...card7,
+          roundStarted: card7.roundStarted == null ? undefined : card7.roundStarted + elapsed,
+          decision: { ...card7.decision, deadline: card7.decision.deadline + elapsed } });
       } else setHub({ ...hub, manualPause: { startedAt: Date.now() } });
     }}
     onToggleOption={option => option === "botDifficulty" ? cycleDifficulty() : settingsForNext({ [option]: !hub[option] })}

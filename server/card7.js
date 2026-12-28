@@ -18,7 +18,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     const number = game.history.length;
     if (!number || entry.saved === number || entry.pending) return;
     recordTableRound(hub, number, new Map(game.history[number - 1].filter(r => r.status !== "left")
-      .map(r => [r.id, r.points])), game.roundWinners, game.winners);
+      .map(r => [r.id, r.points])), game.roundWinners, game.winners, game.history[number - 1]);
     const rows = game.history[number - 1].flatMap(row => {
       const accountId = entry.accounts.get(row.id);
       if (!accountId) return [];
@@ -71,6 +71,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
       entry.timer = null;
     } else if (entry.pausedAt !== undefined) {
       if (game.decision) game.decision.deadline += now - entry.pausedAt;
+      if (game.roundStarted != null) game.roundStarted += now - entry.pausedAt;
       delete entry.pausedAt;
     }
     persist(hub, entry, now);

@@ -10,7 +10,7 @@ export async function resolveTableDeparture(page: Page, confirm = true, destinat
   await dialog.getByRole("button", { name: confirm ? "Confirmer le départ" : "Annuler", exact: true }).click();
   await expect(dialog).toBeHidden();
   if (!confirm) return;
-  const recap = page.getByRole("main", { name: "Bilan de la table" });
+  const recap = page.getByRole("main", { name: /^Bilan de (la table|session)$/ });
   await expect(recap).toBeVisible();
   if (destination !== "recap") await recap.getByRole("button", {
     name: destination === "archive" ? "Détail de la dernière partie" : "Retour à l’accueil",

@@ -431,13 +431,29 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
       const dialog = await openSettings(page);
       await dialog.getByRole("button", { name: "Quitter la table", exact: true }).click();
       await resolveTableDeparture(page,true,"recap");
-      await expect(page.locator(".recap-scroll li")).toHaveCount(2);
-      await expect(page.locator(".recap-scroll li").first()).toContainText(/Victoire|Terminée/);
-      await expect(page.locator(".recap-scroll li").last()).toContainText("Inachevée");
-      await expect(page.locator(".recap-scroll li").last()).toContainText("0 pts");
+      const recap = page.getByRole("main", { name: "Bilan de session" });
+      await expect(recap.getByText("Parties gagnées")).toContainText(/sur 1 · (0|100)/);
+      await expect(recap.getByText("Manches gagnées")).toContainText(/sur [1-9]/);
+      if (page === host) {
+        for (const [width, height] of [[360,640], [360,780], [360,800], [780,360], [1280,800]]) {
+          await page.setViewportSize({ width, height });
+          expect(await recap.evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight])).toEqual([0,0]);
+          await page.screenshot({path:info.outputPath(`session-${width}x${height}.png`),scale:"css"});
+        }
+      }
       await page.screenshot({path:info.outputPath(page === host ? "bilan-hote.png" : "bilan-invite.png"),scale:"css"});
       await page.getByRole("button", {name:"Retour à l’accueil"}).click();
     }
+    await host.reload();
+    await host.getByRole("button", { name: "Créer un Hub" }).click();
+    await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
+    await host.getByRole("button", { name: "Lancer la partie" }).click();
+    await expect(host.locator(".c7-seat")).toHaveCount(2);
+    const settings = await openSettings(host);
+    await settings.getByRole("button", { name: "Quitter la table", exact: true }).click();
+    await resolveTableDeparture(host, true, "recap");
+    await expect(host.locator(".c7-recap").getByText("Parties gagnées")).toContainText("sur 1");
+    await expect(host.locator(".c7-recap").getByText("Manches gagnées")).toContainText(/sur [1-9]/);
   } finally { await Promise.all(pages.map(page => page.close())); }
 });
 

@@ -1,6 +1,7 @@
 import { Card7Progress } from "./ui/Card7Progress";
 import { Card7Table } from "./ui/Card7";
 import TableRecap from "./ui/TableRecap";
+import Card7Recap from "./ui/Card7Recap";
 import { TableSessionContext, useTableSession } from "./ui/useTableSession";
 import type { TableMatch } from "../../shared/tableSession";
 import "./ui/Card7.css";
@@ -150,8 +151,6 @@ function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineModePending, setOfflineModePending] = useState(false);
   const [offlineTable, setOfflineTable] = useState<OfflineTable>();
-  const { enter: enterVisit, report, recap, setRecap, finish: finishVisit } =
-    useTableSession(currentHub ?? offlineTable?.hub, !!offlineTable);
   const [recapArchive, setRecapArchive] = useState<string>();
   const [offlineManagement, setOfflineManagement] = useState<HubManagementOptions>();
   const [legacyOffline, setLegacyOffline] = useState(false);
@@ -196,6 +195,8 @@ function App() {
   const playerId = session?.playerId;
   const account = accountSession?.account ?? null;
   const accountForEditor = account ?? (offlineAvailable ? cachedAccount : undefined);
+  const { enter: enterVisit, report, recap, setRecap, finish: finishVisit, card7Recap, resetSession } =
+    useTableSession(currentHub ?? offlineTable?.hub, !!offlineTable, accountForEditor?.id);
   const avatarOwner = accountForEditor?.id;
   useEffect(() => { if (avatarOwner) loadLocalAvatar(avatarOwner); }, [avatarOwner]);
   const canEditOnline = !!account && onlineSignal && !serverUnavailable;
@@ -494,6 +495,7 @@ function App() {
     }
     setAccountSession(next);
     if (accountForEditor?.id === next.account?.id) return;
+    resetSession();
     sessionStorage.removeItem(guestModeKey);
     setGuestMode(false);
     if (accountForEditor && !next.account) {
@@ -1238,6 +1240,7 @@ function App() {
   }
 
   function renderScreen() {
+    if (recap && card7Recap) return <Card7Recap stats={card7Recap} onHome={() => { setRecap(null); navigate("/"); }} />;
     if (recap) return <TableRecap matches={recap} onHome={() => { setRecap(null); navigate("/"); }}
       onArchive={recapArchive ? () => { setRecap(null); navigate(recapArchive); } : undefined} />;
     if (accountSession?.tournamentPilot && !account && onlineSignal && !serverUnavailable) {

@@ -11,6 +11,7 @@ type Player = {
   cards: Card[];
   eliminationCard?: Extract<Card, { kind: "number" }>;
   voluntary?: boolean;
+  attacks?: string[];
   drawn?: boolean;
   total: number;
 };
@@ -22,10 +23,12 @@ export type Move = {
 };
 type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card } };
 type Decision = { seat: number; deadline: number; forced?: boolean; targetCard?: Card };
-type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number };
+type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number;
+  straight?: boolean; lost?: number; attacks?: string[]; elapsed?: number };
 export const goals = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] as const;
 type Settings = { goal: typeof goals[number]; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
+  roundStarted?: number;
   deckOffset?: number;
   panelUntil?: number;
   motion?: { at: number; moves: Move[] };
@@ -49,6 +52,7 @@ type Command = { version: number; playerId: string } & (
 );
 
 function deal(game: Game, now: number, random: () => number) {
+  game.roundStarted = now;
   game.next = game.first;
   resolve(game, now, random);
 }
@@ -102,6 +106,7 @@ function move(game: Game, kind: Move["kind"], seat: number, card: Card) {
 
 function assign(game: Game, card: Card, seat: number, source: number) {
   const stats = game.players[source].stats;
+  if (source !== seat && card.kind !== "chance") (game.players[source].attacks ??= []).push(game.players[seat].id);
   if (card.kind === "four" || card.kind === "last") stats[card.kind]++;
   if (card.kind === "minus" || card.kind === "half") stats.sent++;
   recordMove(game, { kind: "assign", player: game.players[seat].id, source: game.players[source].id, card });
@@ -133,9 +138,11 @@ function finishRound(game: Game) {
   clearStack(game);
   game.decision = null;
   const results = game.players.map(player => {
-    const { points, bonus } = score(player.cards, player.status === "out" || player.status === "left", player.status === "stopped");
+    const { points, bonus, straight } = score(player.cards, player.status === "out" || player.status === "left", player.status === "stopped");
     player.total += points;
     return { voluntary: !!player.voluntary, six: player.status === "stopped" && player.cards.filter(c => c.kind === "number").length === 6,
+      straight, lost: player.status === "out" ? score(player.cards).points : 0, attacks: player.attacks,
+      elapsed: Math.max(0, (game.motion?.at ?? 0) - (game.roundStarted ?? game.motion?.at ?? 0)),
       stats: player.stats, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
   });
   game.history.push(results);
@@ -320,6 +327,7 @@ export function nextRound(game: Game, now: number, random: () => number, arrival
   for (const player of game.players) {
     player.cards = [];
     delete player.eliminationCard;
+    delete player.attacks;
     player.drawn = player.voluntary = false;
     player.stats = counters();
     player.status = "active";

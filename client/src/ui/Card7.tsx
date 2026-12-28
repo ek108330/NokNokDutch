@@ -7,6 +7,7 @@ import { useTableEmojis } from "../network/useTableEmojis";
 import { emojis } from "../../../shared/hubSocial.json";
 import { panelMs, sevenMs, showsPanel } from "../../../shared/card7/engine";
 import { durations, goals } from "../../../shared/card7/view";
+import { card7Round } from "../../../shared/card7/session";
 import type { PlayGameSound } from "./useGameAudio";
 import { Card7Motion } from "./Card7Motion";
 import { useCard7Motion } from "./useCard7Motion";
@@ -82,9 +83,10 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const mine = !!actor && actor.id === playerId && !paused;
   const indexOfSelf = players.findIndex(player => player.id === playerId);
   // The settings menu can be opened during a final animation, before RoundResults mounts.
-  const personal = ending && phase !== "abandoned" && view.results?.find(row => row.id === playerId && row.status !== "left");
-  useTableMatch(playerId, hub.gameNumber, (phase === "playing" || ending) && indexOfSelf >= 0 && players[indexOfSelf].status !== "left",
+  const personal = phase !== "abandoned" && view.results?.find(row => row.id === playerId && row.status !== "left");
+  useTableMatch(playerId, hub.gameNumber, phase !== "abandoned" && indexOfSelf >= 0 && players[indexOfSelf].status !== "left",
     personal ? { number: view.round, points: personal.points, roundWon: view.roundWinners.includes(playerId),
+      card7: card7Round(personal, view.results!, hub.players),
       finished: phase === "finished", won: view.winners.includes(playerId) } : undefined);
   const self = Math.max(0, indexOfSelf);
   const member = (id: string) => hub.players.find(player => player.id === id);

@@ -1,5 +1,8 @@
+import type { Card7Round } from "./card7/session.ts";
+
 // Only the seat's own results belong to a visit. A change of game keeps the visit open.
 export type TableMatch = {
+  card7?: Card7Round[];
   gameId: string;
   gameNumber: number;
   lastRound: number;
@@ -11,6 +14,7 @@ export type TableMatch = {
 };
 
 export type PersonalRound = {
+  card7?: Card7Round;
   number: number;
   points: number;
   roundWon: boolean;
@@ -25,6 +29,7 @@ export function trackTableMatch(matches: TableMatch[], gameId: string, gameNumbe
     matches.push(match);
   } else if (!result || result.number <= match.lastRound || match.finished) return false;
   if (result) {
+    if (result.card7) (match.card7 ??= []).push(result.card7);
     match.lastRound = result.number;
     match.rounds++;
     match.points += result.points;
