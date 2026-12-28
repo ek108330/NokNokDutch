@@ -1283,7 +1283,7 @@ function App() {
     const previousPath = window.history.state?.previous;
     const tournamentRewards = tournamentData && { data: tournamentData, refresh: tournament.refresh };
     if (card7 && (profile || (account && ["/mes-stats", "/mes-parties", "/recompenses"].includes(path)))) {
-      return <Card7Progress key={path} profile={profile} path={path} navigate={navigate} />;
+      return <Card7Progress key={path} profile={profile} name={account?.name} path={path} navigate={navigate} />;
     }
     if (profile) return deferScreen(<PublicProfile key={profile} id={profile} viewerId={account?.id}
       rankingPath={previousPath === "/joueurs" || previousPath === tournamentPath ? previousPath : undefined}

@@ -27,17 +27,19 @@ const handPositions = [
 ];
 
 type Tier = { tier: number; unseen?: boolean; unlockedAt?: number; historical?: boolean };
-type Collection = { name: string; icon: string; description: string; thresholds: readonly number[]; count: number; badges: Tier[]; population?: number[] };
+type Collection = { name: string; icon: string; description: string; thresholds: readonly number[]; count: number; badges: Tier[]; population?: number[];
+  renderCard?: (tier: number, locked: boolean) => ReactNode; unknown?: boolean };
 type MarkTiers = (tiers: number[]) => Promise<unknown>;
 const collectionTierLabel = (tier: number, thresholds: readonly number[]) => `${levels[tier].name} · ${number.format(thresholds[tier])}`;
 
-function CategoryProgress({ name, thresholds, count, compact = false }: Pick<Collection, "name" | "thresholds" | "count"> & { compact?: boolean }) {
+function CategoryProgress({ name, thresholds, count, unknown, compact = false }: Pick<Collection, "name" | "thresholds" | "count" | "unknown"> & { compact?: boolean }) {
   const next = thresholds.find((target) => count < target);
   const max = next ?? thresholds.at(-1)!;
   const format = compact ? compactNumber : number;
   const separator = compact ? "/" : " / ";
   const value = Math.min(max, count);
-  const counter = next ? `${format.format(count)}${separator}${format.format(next)}` : `${format.format(count)} · Max`;
+  const target = compact && next === 1_000_000 ? "1M" : next && format.format(next);
+  const counter = next ? `${unknown ? "?" : format.format(count)}${separator}${target}` : `${format.format(count)} · Max`;
   const meter = <progress aria-label={`Progression · ${name}`} value={value} max={max} />;
 
   if (!compact) return <div className="reward-progress reward-detail-progress">
@@ -46,7 +48,7 @@ function CategoryProgress({ name, thresholds, count, compact = false }: Pick<Col
         <span>Progression</span>
         <strong className="reward-detail-progress-count">{counter}</strong>
       </div>
-      <strong className="reward-detail-progress-percent">{percentFormat.format(value / max)}</strong>
+      <strong className="reward-detail-progress-percent">{unknown ? "—" : percentFormat.format(value / max)}</strong>
     </div>
     {meter}
   </div>;
@@ -111,7 +113,7 @@ export function RewardTierDialog({ collection, mark, onInspect, onClose, id }: {
       </header>
       <div className="reward-stage">
         <div className="reward-featured" aria-hidden="true">
-          <CollectibleCard icon={icon} threshold={thresholds[selected]} tier={selected} locked={!selectedBadge} />
+          {collection.renderCard?.(selected, !selectedBadge) ?? <CollectibleCard icon={icon} threshold={thresholds[selected]} tier={selected} locked={!selectedBadge} />}
         </div>
         <div className="reward-hand" role="group" aria-label="Sept paliers" ref={tiles}>
           {thresholds.map((target, tier) => {
@@ -124,18 +126,18 @@ export function RewardTierDialog({ collection, mark, onInspect, onClose, id }: {
               aria-label={label} aria-pressed={selected === tier} aria-description={isNew ? "Nouvelle médaille" : undefined}
               data-unseen-tier={mark && badge?.unseen ? tier : undefined} onClick={() => setSelected(tier)} title={label}>
               {isNew && <RewardDot />}
-              <CollectibleCard icon={icon} threshold={target} tier={tier} locked={!badge} />
+              {collection.renderCard?.(tier, !badge) ?? <CollectibleCard icon={icon} threshold={target} tier={tier} locked={!badge} />}
             </button>;
           })}
         </div>
       </div>
       <div className="reward-detail-info" aria-live="polite">
         <strong>{levels[selected].name}{selectedNew && " · Nouveau"}</strong>
-        <span className="reward-detail-population"
-          title={`${playerCount} ${unlockedBy <= 1 ? "a obtenu ce badge" : "ont obtenu ce badge"}`}>{playerCount}</span>
+        {population && <span className="reward-detail-population"
+          title={`${playerCount} ${unlockedBy <= 1 ? "a obtenu ce badge" : "ont obtenu ce badge"}`}>{playerCount}</span>}
         <p>{selectedBadge?.unlockedAt !== undefined
           ? `${selectedBadge.historical ? "Repris le" : "Débloqué le"} ${date.format(selectedBadge.unlockedAt)}`
-          : selectedBadge ? "Débloqué" : "Verrouillé"}</p>
+          : selectedBadge ? "Débloqué" : collection.unknown ? "Historique indisponible" : "Verrouillé"}</p>
       </div>
       <CategoryProgress {...collection} />
     </div>
@@ -153,8 +155,11 @@ export function RewardCategoryTile({ collection, isOpen, unread, detailId, label
     aria-description={`${collectionTierLabel(tier, thresholds)}${unlocked ? "" : " · Verrouillé"}${unread ? " · Nouvelles médailles à consulter" : ""}`}
     onClick={onOpen}>
     {unread && <RewardDot />}
-    <CollectibleCard icon={icon} threshold={thresholds[tier]} tier={tier} locked={!unlocked} />
+    {collection.renderCard?.(tier, !unlocked) ?? <CollectibleCard icon={icon} threshold={thresholds[tier]} tier={tier} locked={!unlocked} />}
     <strong className="reward-category-name">{label ?? name}</strong>
+    {collection.renderCard && <span className="c7-tiers" aria-hidden="true">
+      {levels.map((level, index) => <i key={level.name} style={{ background: index < badges.length ? level.foil[1] : undefined }} />)}
+    </span>}
     <CategoryProgress {...collection} compact />
   </button>;
 }

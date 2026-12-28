@@ -1,5 +1,6 @@
 const { ratingProtectionMs } = require("../shared/accountTiming.json");
 const { maxRoundPoints } = require("../shared/card7/deck.ts");
+const { counters } = require("../shared/card7/engine.ts");
 
 const { repetitionFactor, MAX_RATING } = require("./roundRating");
 const DAY = 86_400_000;
@@ -112,7 +113,9 @@ async function createCard7Store(db) {
       FROM rounds r WHERE r.account_id=$1 ORDER BY r.played_at, r.match_id, r.number`, [id]);
     const stats = { matches: 0, rounds: rows.length, wins: 0, six: 0, best: 0,
       roundWins: 0, points: 0, bonus: 0, out: 0, secured: 0, stops: 0, streak: 0, comeback: 0,
-      chances: 0, sent: 0, received: 0, forced: 0, daring: 0, last: 0, four: 0, survived: 0 };
+      ...counters(), combos: 0, doubles: 0, straights: 0, jackpots: 0 };
+    let consecutive = 0;
+    let measured = 0;
     let streak = 0;
     for (const { result: r, finished } of rows) {
       if (finished) {
@@ -123,6 +126,14 @@ async function createCard7Store(db) {
       }
       stats.six += Number(!!r.six);
       stats.roundWins += Number(!!r.roundWon);
+      consecutive = r.roundWon ? consecutive + 1 : 0;
+      if (consecutive === 5) { stats.combos++; consecutive = 0; }
+      stats.doubles += Number(r.stats?.chances >= 2);
+      stats.straights += Number(!!r.straight);
+      stats.jackpots += Number(!!r.straight && !!r.bonus);
+      if (r.stats?.trio !== undefined) measured++;
+      // Older rounds only distinguish a forced finish when no voluntary seventh draw occurred.
+      if (r.stats?.forcedSeven === undefined && r.bonus && r.stats?.forced > 0 && r.stats.daring === 0) stats.forcedSeven++;
       stats.comeback += Number(!!r.comeback);
       stats.best = Math.max(stats.best, r.points);
       stats.points += r.points;
@@ -130,12 +141,12 @@ async function createCard7Store(db) {
       stats.out += Number(r.status === "out");
       if (r.status === "stopped") {
         stats.secured += r.points;
-        if (r.voluntary !== false) stats.stops++;
+        if (r.voluntary === true) stats.stops++;
       }
       for (const key of Object.keys(r.stats ?? {})) stats[key] += r.stats[key];
     }
     const registration = (await db.query("SELECT registered_at FROM accounts WHERE id=$1", [id])).rows[0];
-    return { stats, rating: await getRating(id), ratingAt: Number(registration?.registered_at ?? 0) + ratingProtectionMs };
+    return { stats, measured, rating: await getRating(id), ratingAt: Number(registration?.registered_at ?? 0) + ratingProtectionMs };
   }
 
   async function ranking() {
@@ -159,12 +170,16 @@ async function createCard7Store(db) {
         !valid(number, 100000) || !number || !valid(endedAt, Date.now() + 86400000) ||
         !valid(row?.points, maxRoundPoints) || !["active","stopped","out"].includes(row.status) ||
         !row.stats || typeof row.stats !== "object") return false;
-    const stats = require("../shared/card7/engine.ts").counters();
+    const stats = counters();
     for (const key of Object.keys(stats)) {
-      if (!valid(row.stats[key] ?? 0, 1000)) return false;
+      const max = { trio: 1, forcedSeven: 1, eliminations: 5 }[key] ?? 1000;
+      if (!valid(row.stats[key] ?? 0, max)) return false;
       stats[key] = row.stats[key] ?? 0;
     }
-    const result = { accountId, stats, points: row.points, status: row.status,
+    if (stats.forcedSeven && (!row.bonus || !stats.forced)) return false;
+    if (row.stats.trio === undefined) delete stats.trio;
+    if (row.stats.forcedSeven === undefined) delete stats.forcedSeven;
+    const result = { accountId, stats, points: row.points, status: row.status, straight: row.straight === true,
       finished: row.finished === true, won: row.finished === true && row.won === true,
       roundWon: row.roundWon === true, bonus: row.bonus === true, six: row.six === true,
       voluntary: row.voluntary !== false };

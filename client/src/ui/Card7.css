@@ -529,11 +529,6 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
   .c7-piles div { gap: 2px; }
 }
 
-.c7-medals { display: grid; grid-template-columns: repeat(auto-fit,minmax(137px,1fr)); gap: 9px; }
-.c7-medals section { flex-direction: column; gap: 4px; text-align: center; padding: 10px 5px; }
-.c7-medals small { flex: 1; }
-.c7-medals span { color: #788493; margin: 0 3px; }
-.c7-medals span[data-won="true"] { color: #ac6804; }
 .c7-table .c7-effect-card { --size: min(7cqw,3.8cqh,32px); }
 @container (aspect-ratio > 1/1) {
   .c7-effect-cards { top: calc(2px + min(5cqh, 32px)); right: calc(50% + min(4cqh, 26px)); }

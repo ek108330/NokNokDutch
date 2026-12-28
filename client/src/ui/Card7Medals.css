@@ -1,0 +1,33 @@
+.archive-screen.c7-medals {
+  padding-block: max(8px, var(--native-safe-top, env(safe-area-inset-top))) max(8px, var(--native-safe-bottom, env(safe-area-inset-bottom)));
+  font-family: "Segoe UI", sans-serif;
+  letter-spacing: normal;
+}
+.c7-medals .archive-header { grid-template-columns: auto auto minmax(0, 1fr); margin-bottom: 10px; }
+.c7-medals .archive-header > button { grid-column: 1; padding: 8px 10px; display: grid; place-items: center; border-color: var(--tile-border); }
+.c7-medals h1 { letter-spacing: normal; }
+.c7-medals .archive-header strong { text-align: right; color: var(--tile-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c7-medals .rewards-overview { gap: 9px; }
+.c7-medals .rewards-overview > small { text-align: center; color: var(--tile-muted); font-size: 12px; }
+.c7-medals .archive-card.rewards-panel { padding-block: 7px; gap: 7px; }
+.c7-medals .rewards-panel .reward-category {
+  grid-template-rows: auto 1fr auto auto;
+  row-gap: 4px;
+  padding-inline: 2px;
+  font: 600 clamp(9px, 2.48vw, 12px)/1.13 "Segoe UI", sans-serif;
+}
+.c7-medals .reward-category-name { min-height: 2.3em; align-content: center; }
+.c7-medals .reward-progress { font-size: clamp(9px, 2.4vw, 12px); }
+.c7-medals .reward-category .reward-progress > span { font-variant-numeric: tabular-nums; letter-spacing: -.15px; }
+.c7-medals .reward-tile .reward-card { width: min(100%, 65px); }
+.c7-medals .reward-card-number { font-family: Arial, sans-serif; letter-spacing: -.4px; }
+.c7-tiers { display: flex; width: 94%; gap: 2px; }
+.c7-tiers i { flex: 1; height: 5px; border-radius: 2px; background: #132738; }
+@media (min-height: 710px) {
+  .c7-medals .archive-card.rewards-panel { padding-block: 10px; gap: 10px; }
+  .c7-medals .rewards-panel .reward-category { row-gap: 6px; padding-block: 5px; }
+  .c7-medals .rewards-overview { gap: 12px; }
+}
+@media (max-height: 660px) {
+  .c7-medals .rewards-panel .reward-category { row-gap: 2px; }
+}

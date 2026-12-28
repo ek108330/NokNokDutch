@@ -120,6 +120,42 @@ test("Card7 : première pioche manuelle et arrêt forcé", () => {
   conserved(game);
 });
 
+test("Card7 : les médailles attribuent le doublon à la source et les malus à leur valeur", () => {
+  for (const action of ["last", "four"] as const) {
+    const game = setup([[1], [8]], [action, 8]);
+    act(game, "draw");
+    act(game, 1);
+    act(game, "draw");
+    assert.equal(game.players[0].stats[action], 1);
+    assert.equal(game.players[0].stats.eliminations, 1);
+    assert.equal(game.players[1].stats.eliminations, 0);
+  }
+  const game = setup([[1], [8]], [-2, 4, -4]);
+  act(game, "draw");
+  act(game, 1);
+  act(game, "draw");
+  act(game, "draw");
+  act(game, 1);
+  assert.equal(game.players[0].stats.malusPoints, 6);
+  const self = setup([[3], [8]], ["last", 3]);
+  act(self, "draw");
+  act(self, 0);
+  act(self, "draw");
+  assert.equal(self.players[0].stats.last, 0);
+  assert.equal(self.players[0].stats.eliminations, 0);
+});
+
+test("Card7 : le dernier numéro imposé peut valider trois médailles de chance", () => {
+  const game = setup([[1], [6,7,8,9,10,11]], ["last", 12]);
+  act(game, "draw");
+  act(game, 1);
+  act(game, "draw");
+  const result = game.history[0][1];
+  assert.equal(result.stats.trio, 1);
+  assert.equal(result.stats.forcedSeven, 1);
+  assert.ok(result.straight && result.bonus);
+});
+
 test("Card7 : quatre pioches avant Dernière, protection disponible immédiatement", () => {
   const game = setup([[1], [8], [3]], ["four", "last", "chance", 8, 5, -6]);
   act(game, "draw");

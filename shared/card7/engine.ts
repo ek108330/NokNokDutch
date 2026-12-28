@@ -1,7 +1,8 @@
 import { deck, score, shuffle, type Card } from "./deck.ts";
 
 export function counters() {
-  return { chances: 0, sent: 0, received: 0, forced: 0, daring: 0, last: 0, four: 0, survived: 0 };
+  return { chances: 0, sent: 0, received: 0, forced: 0, daring: 0, last: 0, four: 0, survived: 0,
+    eliminations: 0, malusPoints: 0, trio: 0, forcedSeven: 0 };
 }
 
 type Player = {
@@ -21,7 +22,7 @@ export type Move = {
   player: string;
   card: Card;
 };
-type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card } };
+type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card; source?: number } };
 type Decision = { seat: number; deadline: number; forced?: boolean; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number;
   straight?: boolean; lost?: number; attacks?: string[]; elapsed?: number };
@@ -107,14 +108,17 @@ function move(game: Game, kind: Move["kind"], seat: number, card: Card) {
 function assign(game: Game, card: Card, seat: number, source: number) {
   const stats = game.players[source].stats;
   if (source !== seat && card.kind !== "chance") (game.players[source].attacks ??= []).push(game.players[seat].id);
-  if (card.kind === "four" || card.kind === "last") stats[card.kind]++;
+  if (source !== seat) {
+    if (card.kind === "four" || card.kind === "last") stats[card.kind]++;
+    if (card.kind === "minus") stats.malusPoints += card.value;
+  }
   if (card.kind === "minus" || card.kind === "half") stats.sent++;
   recordMove(game, { kind: "assign", player: game.players[seat].id, source: game.players[source].id, card });
   if (card.kind === "last" || card.kind === "four") {
     move(game, "discard", seat, card);
     game.discard.push(card);
     // The marker stays below the forced draws and owns their deferred actions.
-    const effect = { player: game.players[seat].id, card };
+    const effect = { player: game.players[seat].id, card, source };
     game.stack.push({ seat, effect, action: card.kind === "last" ? "stop" : "survived" });
     const count = card.kind === "last" ? 1 : 4;
     for (let i = 0; i < count; i++) game.stack.push({ seat, action: "draw", forced: true, effect });
@@ -155,7 +159,8 @@ function finishRound(game: Game) {
   if (game.phase === "finished") game.winners = remaining.filter(result => result.total === best).map(result => result.id);
 }
 
-function receive(game: Game, seat: number, card: Card, deadline: number, initial: boolean, series?: Card) {
+function receive(game: Game, seat: number, card: Card, deadline: number, initial: boolean, effect?: Task["effect"]) {
+  const series = effect?.card;
   const player = game.players[seat];
   player.drawn = true;
   const reveal = card.kind !== "number" && (card.kind !== "chance" || player.cards.some(item => item.kind === "chance"));
@@ -165,7 +170,11 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
     const duplicate = player.cards.find(item => item.kind === "number" && item.value === card.value);
     if (!duplicate) {
       player.cards.push(card);
+      if (card.value >= 10 && [10, 11, 12].every(n => player.cards.some(c => c.kind === "number" && c.value === n))) {
+        player.stats.trio = 1;
+      }
       if (score(player.cards).bonus) {
+        if (effect) player.stats.forcedSeven = 1;
         move(game, "seven", seat, card);
         announceStraight(game, seat);
         finishRound(game);
@@ -178,6 +187,7 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
       game.discard.push(duplicate, card, chance);
     } else {
       player.eliminationCard = card;
+      if (effect?.source !== undefined && effect.source !== seat) game.players[effect.source].stats.eliminations++;
       move(game, "out", seat, card);
       player.status = "out";
     }
@@ -244,7 +254,7 @@ function resolve(game: Game, now: number, random: () => number) {
     if (!game.stock.length) refill(game, random);
     const card = game.stock.pop()!;
     if (!game.stock.length) refill(game, random);
-    receive(game, task.seat, card, deadline, !!task.initial, task.effect?.card);
+    receive(game, task.seat, card, deadline, !!task.initial, task.effect);
   }
 }
 

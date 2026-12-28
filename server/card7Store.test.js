@@ -5,6 +5,28 @@ const { openDatabase } = require("./database");
 const { gameDatabase } = require("./gameDatabase");
 const { createCard7Store, nextRating } = require("./card7Store");
 
+test("Card7 cumule les combos de cinq manches entre parties et importe les médailles une seule fois", async t => {
+  const db = await openDatabase({ local: "memory://" });
+  t.after(() => db.close());
+  const id = randomUUID();
+  await db.query("INSERT INTO accounts (id,handle,display_name,password_hash,registered_at) VALUES ($1,'Medals','Medals','test',0)", [id]);
+  const store = await createCard7Store(gameDatabase(db,"card7"));
+  const match = randomUUID();
+  for (let i=1; i<=18; i++) {
+    const input = { match: match + ":" + (i <= 6 ? 1 : 2), number: i, endedAt: Date.now()-10000+i,
+      row: { points: 15, roundWon: i !== 8, finished: i === 6, status: "stopped", stats: { trio: 0 } } };
+    if (i === 18) Object.assign(input.row, { bonus: true, straight: true, points: 109,
+      stats: { trio: 1, chances: 2, forced: 1, forcedSeven: 1, malusPoints: 6, eliminations: 1 } });
+    await store.importOffline(id, input);
+    if (i === 18) await store.importOffline(id, input);
+  }
+  const { stats, measured } = await store.profile(id);
+  assert.equal(measured,18);
+  assert.equal(stats.combos,3);
+  assert.equal(stats.malusPoints,6);
+  for (const key of ["doubles","trio","forcedSeven","eliminations","jackpots","straights"]) assert.equal(stats[key],1,key);
+});
+
 test("Card7 isole les RN, protège les nouveaux comptes et conserve chaque manche une seule fois", async t => {
   const db = await openDatabase({ local: "memory://" });
   t.after(() => db.close());

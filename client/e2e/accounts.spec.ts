@@ -3126,7 +3126,8 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await page.screenshot({ path: info.outputPath("statistiques.png") });
   await page.getByRole("button", { name: "Accueil" }).click();
   await page.getByRole("button", { name: "Médailles" }).click();
-  await expect(page.locator(".c7-progress section")).toHaveCount(12);
+  await expect(page.locator(".c7-medals .reward-category")).toHaveCount(15);
+  await expect(page.getByRole("button", { name: "Infatigable" })).toContainText("1/10");
   await page.screenshot({ path: info.outputPath("medailles.png") });
   await page.getByRole("button", { name: "Accueil" }).click();
   await page.getByRole("button", { name: "Classement" }).click();
@@ -3139,6 +3140,43 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await page.getByRole("button",{name:"Retour au classement"}).click();
   await expect(page.getByRole("searchbox")).toHaveValue("SeptOrTest");
   await page.screenshot({ path: info.outputPath("classement.png") });
+});
+
+test("Card7 affiche les quinze médaillons et leurs sept paliers", async ({browser, baseURL},info) => {
+  const page = await browser.newPage({ baseURL, viewport: {width:360,height:780}, deviceScaleFactor:3, hasTouch:true });
+  try {
+    await signIn(page,"Kevin",true);
+    await page.route("**/api/card7/profile", route => route.fulfill({ json: {
+      measured: 0, stats: { rounds:217, roundWins:67, points:3527, stops:78, last:31, four:41, combos:1,
+        doubles:2, forcedSeven:2, survived:17 },
+    } }));
+    await page.getByRole("button",{name:"Jeux",exact:true}).click();
+    await page.getByRole("button",{name:"Card7",exact:true}).click();
+    await page.getByRole("button",{name:"Médailles",exact:true}).click();
+    await expect(page.locator(".reward-global")).toContainText("24 / 105");
+    await expect(page.locator(".c7-tiers i")).toHaveCount(105);
+    await expect(page.locator(".reward-grid")).toHaveCount(3);
+    await expect(page.getByRole("button",{name:"Bourreau"})).toContainText("?/1");
+    for (const [width,height] of [[360,640],[360,780],[360,800],[780,360],[1280,800]]) {
+      await page.setViewportSize({width,height});
+      const overflow = await page.locator(".c7-medals").evaluate(el => [el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight]);
+      await page.screenshot({path:info.outputPath(`medailles-${width}x${height}.png`),scale:"css"});
+      expect(overflow[0]).toBe(0);
+      if (height >= 640) expect(overflow[1]).toBe(0);
+    }
+    await page.setViewportSize({width:360,height:780});
+    for (const tile of await page.locator(".reward-category").all()) {
+      await tile.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.locator(".reward-hand-card")).toHaveCount(7);
+      if (await tile.getAttribute("aria-label") === "Millionnaire") {
+        await dialog.locator(".reward-hand-card").last().click();
+        await expect(dialog.locator(".reward-featured")).toContainText("1 000 000");
+        await page.screenshot({path:info.outputPath("paliers.png"),scale:"css"});
+      }
+      await dialog.getByRole("button",{name:"Fermer les paliers"}).click();
+    }
+  } finally { await page.close(); }
 });
 
 test("Card7 partage le podium, le tri et les pages du classement Dutch", async ({page},info) => {

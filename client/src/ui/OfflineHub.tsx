@@ -79,7 +79,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   const [hub, setHub] = useState(initial.hub);
   const [card7, setCard7] = useState(() => initial.card7 && {
     ...initial.card7,
-    players: initial.card7.players.map(p => ({ ...p, stats: p.stats ?? counters() })),
+    players: initial.card7.players.map(p => ({ ...p, stats: { ...counters(), ...p.stats } })),
   });
   useEffect(() => {
     if (!card7?.decision || hub.manualPause) return;
