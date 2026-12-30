@@ -6,7 +6,7 @@ const {
   relayLobbyMessage, removeHubGuest, removePlayer, resolveEncryptedRelay, resolvePeerRelay, restartHubGame, resumeHub, startHubGame, updateHubSettings,
   changeManualPause, finishManualResume, openRoundResults, publishRoundVariants, readHubChat, scheduleFirstRound, toggleRoundOption,
   lockNextRound, cancelNextRound, findPlayerHub, undoJoiningSeat, promoteHost, removeSeat, relayLobbyTyping, watchLobbyTyping, listHubs, getLastRoundBots,
-  canContinueAlone,
+  canContinueAlone, transferDisconnectedHost,
 } = require("./hubManager");
 
 test("le nom suit le nouvel hôte et distingue les homonymes", () => {
@@ -46,7 +46,8 @@ test("seul un départ libère la reprise avec un bot et le prochain lancement se
   openRoundResults("solo-host", attempt);
   disconnectPlayer("solo-guest");
   assert.equal(canContinueAlone(internal, findPlayerHub("solo-host").player), false);
-  assert.equal(lockNextRound("solo-host", attempt, true), null);
+  assert.ok(lockNextRound("solo-host", attempt, true));
+  assert.ok(cancelNextRound("solo-host", attempt));
   assert.ok(resumeHub("solo-guest", { hubId: hub.id, token: guest.token }));
   removePlayer("solo-guest", true);
   assert.equal(canContinueAlone(internal, findPlayerHub("solo-host").player), true);
@@ -144,7 +145,43 @@ test("le Hub privé rend sa place au joueur qui est parti et publie les variante
   assert.equal(joinHub(hub.id, "return-guest", "Bob", undefined, undefined, undefined, false, guest.token), null);
 });
 
-test("seul l’hôte déclenche la pause et la reprise après trois secondes", (t) => {
+test("l’hôte peut reprendre immédiatement et un invité après 30 secondes de pause", t => {
+  const { hub, request } = openTable(t, "admin", "invité");
+  startHubGame("admin", request);
+  const pause = { hubId: hub.id, gameNumber: hub.gameNumber, action: "pause" };
+  const resume = { ...pause, action: "resume" };
+  const table = changeManualPause("admin", pause, 1000);
+  assert.equal(changeManualPause("invité", resume, 30999), null);
+  assert.equal(changeManualPause("invité", resume, 31000), table);
+  assert.equal(table.manualPause.resumeAt, 34000);
+  assert.equal(changeManualPause("admin", resume, 31001), null);
+  assert.ok(finishManualResume(table, 34000, 34000));
+  assert.equal(changeManualPause("invité", pause, 35000), null);
+});
+
+test("le prochain humain dans l’ordre Card7 reprend les droits et l’ancien hôte garde son siège", t => {
+  const { hub, host, guest, request } = openTable(t, "admin", "invité");
+  const third = joinHub(hub.id, "trois", "Chloé").session;
+  assert.ok(startHubGame("admin", { ...request, cardCounts: { ...request.cardCounts, [third.playerId]: 4 } }));
+  const table = getHub(hub.id);
+  table.authoritative = true;
+  const bot = { id: "robot", isBot: true, connected: true, socketId: "robot" };
+  table.players.push(bot);
+  table.card7 = { players: [guest, host, { playerId: bot.id }, third].map(s => ({ id: s.playerId })) };
+  disconnectPlayer("admin", 1000);
+  assert.equal(transferDisconnectedHost(table, 30999), undefined);
+  assert.equal(transferDisconnectedHost(table, 31000).id, third.playerId);
+  assert.equal(table.hostPause, null);
+  const returned = resumeHub("revenu", host, 32000);
+  assert.equal(returned.session.isHost, false);
+  assert.equal(table.hostId, third.playerId);
+  assert.equal(table.players.length, 4);
+  assert.equal(table.players.filter(p => p.isHost).length, 1);
+  disconnectPlayer("trois", 33000);
+  assert.equal(transferDisconnectedHost(table, 63000).id, guest.playerId);
+});
+
+test("l’hôte déclenche la pause et la reprise après trois secondes", (t) => {
   const hostSocket = "manual-host";
   const guestSocket = "manual-guest";
   const { hub, request } = openTable(t, hostSocket, guestSocket);
@@ -415,7 +452,7 @@ test("seul l’hôte peut relancer une partie terminée, avec les mêmes places 
   assert.equal(restartHubGame("restart-host", replay), false);
   assert.ok(startHubGame("restart-host", request).hub);
   assert.equal(restartHubGame("restart-host", replay), false);
-  const { session: late } = joinHub(hub.id, "restart-late", "Chloe");
+  assert.ok(joinHub(hub.id, "restart-late", "Chloe"));
   assert.equal(finishHubGame("restart-host", hub.gameNumber), true);
   assert.equal(restartHubGame("restart-guest", replay), false);
   assert.equal(restartHubGame("restart-host", { ...replay, variants: {} }), false);
@@ -423,7 +460,8 @@ test("seul l’hôte peut relancer une partie terminée, avec les mêmes places 
   disconnectPlayer("restart-guest");
   disconnectPlayer("restart-late");
   assert.equal(restartHubGame("restart-host", replay), false);
-  assert.ok(resumeHub("restart-guest", guest));
+  assert.equal(resumeHub("restart-guest", guest), null);
+  const replacement = joinHub(hub.id, "restart-guest", "Bob", undefined, undefined, undefined, true);
   assert.equal(restartHubGame("restart-host", replay), true);
   assert.equal(restartHubGame("restart-host", replay), false);
   assert.equal(finishHubGame("restart-host", hub.gameNumber), false);
@@ -433,7 +471,7 @@ test("seul l’hôte peut relancer une partie terminée, avec les mêmes places 
   assert.equal(reopened.endThreshold, replay.endThreshold);
   assert.equal(reopened.gameFinished, false);
   assert.deepEqual(reopened.variants, replay.variants);
-  assert.deepEqual(reopened.initialCardCounts, { [hub.hostId]: 6, [guest.playerId]: 6, [late.playerId]: 6 });
+  assert.deepEqual(reopened.initialCardCounts, { [hub.hostId]: 6, [replacement.session.playerId]: 6 });
   assert.equal(finishHubGame("restart-host", reopened.gameNumber), true);
   assert.equal(restartHubGame("restart-host", replay), false);
   assert.ok(restartHubGame("restart-host", { hubId: hub.id, gameNumber: reopened.gameNumber, variants: replay.variants }));
@@ -457,8 +495,8 @@ test("seul l’hôte peut retirer un invité de son Hub et sa session est révoq
   const { session: replacement } = joinHub(hub.id, "returning-guest", "Bob");
   startHubGame("manage-host", { ...request, cardCounts: { [host.playerId]: 4, [replacement.playerId]: 4 } });
   disconnectPlayer("returning-guest");
-  assert.deepEqual(removeHubGuest("manage-host", hub.id, replacement.playerId), { socketId: null });
-  assert.equal(resumeHub("returning-guest", replacement), null);
+  assert.equal(removeHubGuest("manage-host", hub.id, replacement.playerId), null);
+  assert.ok(resumeHub("returning-guest", replacement));
 });
 
 test("seul l’hôte peut interrompre sa partie et fermer le Hub pour tous ses membres", (t) => {

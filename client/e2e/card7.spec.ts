@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { expectScreenFits, openSettings, resolveTableDeparture } from "./tableFlow";
+import { expectScreenFits, guestIdentity, openSettings, resolveTableDeparture } from "./tableFlow";
 import { heardTone, observeAudio } from "./audioFlow";
+
+const choices = ".c7-swap-row:has([aria-pressed=true]) ~ .c7-swap-row button:enabled, .c7-swap:not(:has([aria-pressed=true])) button:enabled, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled";
 
 test("Card7 conserve le lobby et synchronise la table à six", async ({ browser, baseURL }, info) => {
   test.setTimeout(90000);
@@ -17,6 +19,7 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     await host.screenshot({ path: info.outputPath("parametres.png"), scale: "css" });
     await menu.getByRole("button", { name: "Fermer les paramètres" }).click();
     await host.screenshot({ path: info.outputPath("accueil.png"), scale: "css" });
+    const name = await guestIdentity(host).innerText();
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     await expect(host.getByRole("slider")).toHaveAttribute("aria-valuetext","200 points");
     await host.getByRole("button", { name: "45 s" }).click();
@@ -24,7 +27,7 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     await expect(host.getByRole("button", { name: "45 s" })).toHaveAttribute("aria-pressed", "true");
     await expect(host.getByText("1000 points")).toBeVisible();
     await guest.goto("/");
-    await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
+    await guest.locator(".hub-item").filter({ hasText: name }).getByRole("button", { name: "Rejoindre" }).click();
     await expect(guest.getByRole("button", { name: "45 s" })).toHaveAttribute("aria-pressed", "true");
     await expect(host.locator(".lobby-players li")).toHaveCount(2);
     for (const [selector, name] of [[".brand","NokNokDutch"], ["#lobby-title","Card7"]]) {
@@ -55,7 +58,7 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     for (let step = 0; step < 160; step++) {
       if (await host.getByRole("button", { name: "Piocher", exact: true }).isVisible()) break;
       for (const page of [host, guest]) {
-        const choice = page.locator(".c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
+        const choice = page.locator(choices).first();
         if (await choice.isVisible()) await choice.click();
       }
       const next = host.getByText("Manche suivante", { exact: true });
@@ -81,7 +84,7 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     for (const page of [host, guest]) await expect(page.locator("body")).toHaveAttribute("data-saw-card7-move", "yes");
     const settings = await openSettings(host);
     await settings.getByRole("button", { name: "Règles du jeu" }).click();
-    await expect(host.locator(".c7-samples button")).toHaveCount(19);
+    await expect(host.locator(".c7-samples button")).toHaveCount(20);
     await host.screenshot({ path: info.outputPath("cartes.png"), scale: "css" });
     const seven = host.locator(".c7-samples button").nth(7);
     await seven.click();
@@ -195,17 +198,18 @@ test("un arrivant Card7 attend la manche suivante et conserve sa place", async (
     await host.goto("/");
     await host.getByRole("button", { name: "Jeux", exact: true }).click();
     await host.getByRole("button", { name: "Card7", exact: true }).click();
+    const name = await guestIdentity(host).innerText();
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     await host.getByRole("button", { name: "Ajouter un bot" }).click();
     await host.getByRole("button", { name: "Lancer la partie" }).click();
     await expect(host.locator(".c7-screen")).toBeVisible();
     await guest.goto("/");
-    await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
+    await guest.locator(".hub-item").filter({ hasText: name }).getByRole("button", { name: "Rejoindre" }).click();
     await expect(guest.locator(".c7-screen")).toBeVisible();
     await expect(guest.locator(".c7-actions button")).toHaveCount(0);
     const next = host.getByRole("button", { name: "Manche suivante" });
     for (let i=0; i<270 && !await next.isVisible(); i++) {
-      const choice = host.locator(".c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
+      const choice = host.locator(choices).first();
       if (await choice.isVisible()) await choice.click();
       await host.waitForTimeout(180);
     }
@@ -257,8 +261,8 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
     await click("Fermer");
     await click("45 s");
     // Use a local test save to put the last decision under deterministic control.
-    for (const draw of [0, 3, 6, 7]) {
-      await page.evaluate(async draw => {
+    for (const [draw, spentChance] of [[-1,false], [0,false], [3,false], [6,false], [7,true], [7,false]] as const) {
+      await page.evaluate(async ({draw, spentChance}) => {
         localStorage.setItem("ficodutch-effects-volume",draw === 3 ? "0" : "100");
         const db = await new Promise<IDBDatabase>(resolve => {
           const open = indexedDB.open("noknokdutch-offline");
@@ -271,19 +275,35 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
           const saved = get.result;
           const number = (value: number, id = value) => ({ id, kind: "number", value });
           const players = saved.hub.players.map(({id}: {id:string},i:number) => ({
-            id, total: i ? (draw === 7 ? 235 : 0) : draw ? 190 : 100, status: i && draw ? "stopped" : "active",
+            ...(!i && spentChance && { hadChance: true, stats: { chances: 1 } }),
+            id, total: i ? (draw === 7 ? 250 : 0) : draw ? 190 : 100, status: i && draw > 0 ? "stopped" : "active",
             cards: i ? [number(12)] : (draw === 3 ? [2,4,3] : [1,2,3,4,5,6].slice(draw ? 0 : 1)).map(value => number(value)),
           }));
           saved.card7 = { settings: { goal: 200, seconds: 45 }, players, first: 0, next: 1, version: 5,
-            history: [], phase: "playing", winners: [], roundWinners: [], stock: draw ? [number(draw,20)] : [number(12,22), number(0,25), {kind:"chance",id:24},
+            history: [], phase: "playing", winners: [], roundWinners: [], stock: draw === -1 ? [{kind:"swap",id:20}] : draw ? [number(draw,20)] : [number(12,22), number(0,25), {kind:"chance",id:24},
               {kind:"last",id:23}, {kind:"minus",value:2,id:26}, { kind: "four", id: 21 }], discard: [], stack: [],
             decision: { seat: 0, deadline: Date.now()+45000 } };
           store.put(saved, "current");
         };
         await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); });
         db.close();
-      },draw);
+      },{draw, spentChance});
       await page.reload();
+      if (draw === -1) {
+        await click("Piocher");
+        await click("Donner 1");
+        const receive = page.getByRole("button", { name: /Prendre 12 à/ });
+        for (const [width, height] of [[360,640], [360,800], [800,360], [360,780]]) {
+          await page.setViewportSize({ width, height });
+          await expect(receive).toBeInViewport({ ratio: 1 });
+          await page.screenshot({path: info.outputPath("swap-" + height + ".png"), scale: "css"});
+        }
+        await receive.click();
+        await expect(page.locator('[data-move="swap"] .c7-flight')).toHaveCount(2);
+        await expect(page.locator('.c7-seat[data-seat="0"] .c7-hand [data-card="12"]')).toHaveCount(1);
+        await expect(page.locator('.c7-seat[data-seat="3"] .c7-hand [data-card="1"]')).toHaveCount(1);
+        continue;
+      }
       if (draw === 3) {
         await expect(page.locator('.c7-seat[data-seat="0"] .c7-points')).toHaveText("+9 pts");
         await click("Stop");
@@ -297,6 +317,15 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         continue;
       }
       await click("Piocher");
+      if (spentChance) {
+        const celebration = page.locator('.c7-celebration[data-bonus="15"]');
+        await expect(celebration.locator("em")).toHaveText("+15 pts");
+        await expect(celebration).toContainText("57 points");
+        await page.waitForTimeout(1000);
+        await page.screenshot({path:info.outputPath("sept-protege.png"),scale:"css"});
+        await expect(page.locator(".round-results")).toBeVisible();
+        continue;
+      }
       if (!draw) {
         await expect(page.locator(".c7-effect")).toContainText("Quatre à la suite");
         await expect(page.locator('.c7-seat[data-seat="0"] .c7-effect-card')).toBeVisible();
@@ -381,7 +410,7 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         await expect(page.locator('.c7-seat[data-seat="0"] .leader-crown')).toBeVisible();
         await expect(page.locator(".active-variants .c7-goal")).toHaveText("200 pts");
         await page.screenshot({path:info.outputPath("couronne.png"),scale:"css"});
-        await expect(page.locator(".c7-piles div > b")).toHaveText("97");
+        await expect(page.locator(".c7-piles div > b")).toHaveText("100");
         continue;
       }
       const effect = page.locator(draw === 7 ? ".c7-celebration" : ".c7-name .c7-stamp");
@@ -394,7 +423,8 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         await expect(page.locator(".c7-screen")).toHaveAttribute("inert", "");
         await expect(effect.locator(".c7-card")).toHaveCount(7);
         await expect(effect.locator(".c7-straight")).toHaveText("Suite +50 %");
-        await expect(effect).toContainText("57 points");
+        await expect(effect).toContainText("72 points");
+        await expect(effect).toContainText("+30 pts · Sans protection");
       }
       expect(await effect.evaluate(el => el.getAnimations()[0].effect!.getTiming().duration)).toBe(draw === 7 ? 2400 : 2000);
       await page.waitForTimeout(1200);
@@ -412,7 +442,7 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
       } else await expect(duplicate).toHaveCount(0);
     }
     await expect(page.locator(".c7-champions")).toContainText("Victoire partagée");
-    await expect(page.locator(".c7-champions b")).toHaveText(["247 pts","247 pts"]);
+    await expect(page.locator(".c7-champions b")).toHaveText(["262 pts","262 pts"]);
     await expect(page.locator(".result-tools .c7-goal")).toHaveText("Objectif 200 pts");
     await page.screenshot({ path: info.outputPath("rejouer.png"), scale: "css" });
     await click("Nouvelle partie");
@@ -433,10 +463,11 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
     await Promise.all(pages.map(page => page.goto("/")));
     await host.getByRole("button", { name: "Jeux", exact: true }).click();
     await host.getByRole("button", { name: "Card7", exact: true }).click();
+    const name = await guestIdentity(host).innerText();
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     await host.getByRole("slider").press("Home");
     await host.getByRole("button", { name: "60 s" }).click();
-    await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
+    await guest.locator(".hub-item").filter({ hasText: name }).getByRole("button", { name: "Rejoindre" }).click();
     await expect(host.locator(".lobby-players li")).toHaveCount(2);
     await host.getByRole("button", { name: "Lancer la partie" }).click();
     await expect(host.locator(".c7-name b")).toHaveCount(2);
@@ -460,7 +491,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
             clearInterval(timer);
             return;
           }
-          const target = table.querySelector<HTMLButtonElement>(".c7-seat:enabled, .c7-erase > div button");
+          const target = table.querySelector<HTMLButtonElement>(".c7-swap-row:has([aria-pressed=true]) ~ .c7-swap-row button:enabled, .c7-swap:not(:has([aria-pressed=true])) button:enabled, .c7-seat:enabled, .c7-erase > div button");
           const next = table.querySelector<HTMLButtonElement>(".round-results .result-primary");
           const stop = table.querySelectorAll('.c7-seat[data-seat="0"] .c7-hand .c7-card').length >= 3;
           const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions .c7-draw");
@@ -511,7 +542,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
     }
     await host.reload();
     await host.getByRole("button", { name: "Créer un Hub" }).click();
-    await guest.locator(".hub-item").filter({ hasText: "Card7" }).getByRole("button", { name: "Rejoindre" }).first().click();
+    await guest.locator(".hub-item").filter({ hasText: name }).getByRole("button", { name: "Rejoindre" }).click();
     await host.getByRole("button", { name: "Lancer la partie" }).click();
     await expect(host.locator(".c7-seat")).toHaveCount(2);
     const settings = await openSettings(host);
@@ -536,15 +567,17 @@ test("Card7 conserve le dernier humain après le départ de l’hôte et ferme l
     await Promise.all([host.goto("/"),guest.goto("/")]);
     await host.getByRole("button", { name: "Jeux", exact: true }).click();
     await host.getByRole("button", { name: "Card7", exact: true }).click();
+    const name = await guestIdentity(host).innerText();
     await host.getByRole("button", { name: "Créer un Hub" }).click();
-    const listing = guest.locator(".hub-item").filter({hasText:"Card7"});
+    const newHost = await guestIdentity(guest).innerText();
+    const listing = guest.locator(".hub-item").filter({hasText:name});
     await listing.getByRole("button",{name:"Rejoindre"}).first().click();
     await host.getByRole("button", { name: "Lancer la partie" }).click();
     await expect(guest.locator(".c7-seat")).toHaveCount(2);
     await leave(host);
     await expect(guest.locator(".c7-screen")).toBeVisible();
     for (let i=0;i<30 && !await guest.locator(".round-results").isVisible();i++) {
-      const action = guest.locator(".c7-seat:enabled,.c7-erase > div button,.c7-actions button:enabled").first();
+      const action = guest.locator(choices).first();
       if (await action.isVisible()) await action.click();
       await guest.waitForTimeout(130);
     }
@@ -553,6 +586,6 @@ test("Card7 conserve le dernier humain après le départ de l’hôte et ferme l
     await expect(guest.locator(".c7-seat")).toHaveCount(2);
     await expect(guest.locator(".c7-name").filter({hasText:"Bot"})).toHaveCount(1);
     await leave(guest);
-    await expect(host.locator(".hub-item").filter({hasText:"Card7"})).toHaveCount(0);
+    await expect(host.locator(".hub-item").filter({hasText:newHost})).toHaveCount(0);
   } finally { await host.close(); await guest.close(); }
 });

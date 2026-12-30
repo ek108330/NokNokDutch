@@ -96,8 +96,8 @@ export default function HubManagement({ members, botDifficulty, onRemove, onAddB
                     <small>{guest.isBot && botDifficulty ? <BotDifficultyBadge difficulty={botDifficulty} /> :
                       guest.isBot ? "Bot" : guest.connected ? "Connecté" : "Déconnecté"}</small>
                   </span>
-                  <button type="button" onClick={() => setRemovalTarget(guest.id)}
-                    aria-label={`Retirer ${guest.pseudo}`}>Retirer</button>
+                  {guest.connected && <button type="button" onClick={() => setRemovalTarget(guest.id)}
+                    aria-label={`Retirer ${guest.pseudo}`}>Retirer</button>}
                 </li>
               ))}
             </ul>

@@ -104,8 +104,8 @@ export function startNextRound(
       return { id, pseudo, accountId, isBot, ...score };
     });
   const participants = [...players, ...arrivals];
-  const onlineIds = new Set(members.filter(({ connected }) => connected).map(({ id }) => id));
-  if (participants.filter(({ id }) => onlineIds.has(id)).length < GAME_CONFIG.players.min) return state;
+  const present = new Set(members.map(({ id }) => id));
+  if (participants.filter(({ id }) => present.has(id)).length < GAME_CONFIG.players.min) return state;
   const next = { ...createRound(participants, result.nextVariants, state.endThreshold, roundNumber + 1, Math.random, true), isUnranked };
   return {
     ...(state.journal ? logDeal({ ...next, matchId: state.matchId, journal: state.journal }, now) : next),

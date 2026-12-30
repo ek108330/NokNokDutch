@@ -86,7 +86,7 @@ export function useRoundTurn({
   const ownVersion = members.find(({ id }) => id === playerId)?.connectionVersion;
   const hostVersion = members.find(({ id }) => id === hostId)?.connectionVersion;
   const receiveLink = `${gameNumber}/${hostId}/${hostVersion}/${ownVersion}/${!!remoteEngine}`;
-  const enoughPlayers = members.filter(({ connected }) => connected).length >= GAME_CONFIG.players.min;
+  const enoughPlayers = members.length >= GAME_CONFIG.players.min;
   const hostDeadline = hostRound ? getDeadline(hostRound, firstDeadline) : null;
   const hostRoundNumber = hostRound?.roundNumber;
   const hostPhase = hostRound?.phase;
@@ -322,7 +322,7 @@ export function useRoundTurn({
       return;
     }
     updateHostRound(hubId, (state, currentMembers) =>
-      currentMembers.filter(({ connected }) => connected).length >= GAME_CONFIG.players.min
+      currentMembers.length >= GAME_CONFIG.players.min
         ? scheduleNextRound(state, roundNumber, performance.now()) : state);
   }
 

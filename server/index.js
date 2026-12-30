@@ -19,7 +19,7 @@ const { mountAccounts, uuidPattern } = require("./accounts");
 const { mountFriends, acceptedFriends, profileRoom } = require("./friends");
 const { createMatchStore, mountMatchRoutes, matchId } = require("./matchStore");
 const { backfillRewards, createRewardStore, mountRewardRoutes } = require("./rewards");
-const { roundStartMs } = require("../shared/roundTiming.json");
+const { roundStartMs, pauseControlMs } = require("../shared/roundTiming.json");
 const endThresholds = require("../shared/endThresholds.json");
 const { ratingProtectionMs } = require("../shared/accountTiming.json");
 const { createGuestSessions } = require("./guestSessions");
@@ -28,7 +28,7 @@ const { DEFAULT_BOT_DIFFICULTY } = require("../shared/botDifficulty.ts");
 const {
   changeHubGame, getAllHubs, createHub, joinHub, updateHubSettings, startHubGame, scheduleFirstRound, resolvePeerRelay, removePlayer,
   disconnectPlayer, resumeHub, completeHostResume, expireHostPause, finishHubGame, canRestartHubGame, restartHubGame,
-  changeManualPause, finishManualResume,
+  changeManualPause, finishManualResume, transferDisconnectedHost, rememberRoundSeats,
   addHubBot, createHubBot, seatHubBot, removeHubGuest, interruptHub, relayLobbyMessage, resolveEncryptedRelay, findPlayerHub, getHub, getActiveMatchIds,
   undoJoiningSeat, hasRoomForFriend, removeSeat, watchLobbyTyping,
   guestNameInUse, expiredGuests, withPlayerName, applyRoundRating, nextHumanHost, promoteHost, privateHubMembers, returningPlayer, publishRoundVariants,
@@ -149,6 +149,9 @@ function broadcastHubs() {
     if (hub.gameStarted) rememberGameRoster(hub);
     if (hub.gameId === "card7") card7.refresh(hub);
     else if (hub.authoritative) hubGameplay.refresh(hub);
+    if (hub.gameFinished) {
+      for (const p of hub.players.filter(p => !p.connected && !p.isBot && !p.isHost)) removeSeat(hub, p);
+    }
     broadcastHubEvents(hub);
   }
   const queues = new Map();
@@ -232,22 +235,16 @@ function sendPromotion(hub, socketId, snapshot, departedAt) {
   }
 }
 
-async function departHost(socket, current, request, explicit) {
+async function departHost(socket, current, request) {
   const { hub, player } = current;
   const id = matchId(hub);
   if (hub.authoritative) {
-    const successor = explicit && nextHumanHost(hub);
+    const successor = nextHumanHost(hub);
     if (successor) {
       if (!promoteHost(current, successor)) return false;
       completeHostResume(successor.socketId);
       if (tracksMatches(hub)) await matchStore.recordDeparture(id, player.id, "left").catch((error) => socketError(socket, error));
       socket.emit("hub:left");
-      broadcastHubs();
-      return true;
-    }
-    if (!explicit) {
-      const { pauseUntil } = disconnectPlayer(socket.id);
-      if (pauseUntil !== undefined) scheduleHostExpiry(hub.id, pauseUntil);
       broadcastHubs();
       return true;
     }
@@ -266,7 +263,7 @@ async function departHost(socket, current, request, explicit) {
     hubGameplay.drop(hub);
     return true;
   }
-  if (explicit) hostBackups.save(current, request?.backup);
+  hostBackups.save(current, request?.backup);
   const snapshot = hostBackups.snapshot(hub);
   const eligible = (candidate) => hostBackups.canRecover(hub, candidate, snapshot);
   const successor = nextHumanHost(hub, eligible);
@@ -283,19 +280,13 @@ async function departHost(socket, current, request, explicit) {
     scheduleHostExpiry(hub.id, pauseUntil);
     return true;
   }
-  if (nextHumanHost(hub)) {
-    if (explicit) return false;
-    const { pauseUntil } = disconnectPlayer(socket.id);
-    broadcastHubs();
-    if (pauseUntil !== undefined) scheduleHostExpiry(hub.id, pauseUntil);
-    return true;
-  }
+  if (nextHumanHost(hub)) return false;
   if (closing.has(hub.id)) return false;
   closing.add(hub.id);
   try {
     if (tracksMatches(hub)) {
-      if (explicit && request?.rounds?.length) await persistRatings(hub, request.rounds);
-      const report = explicit && request?.report && rankedReport(hub, request.report);
+      if (request?.rounds?.length) await persistRatings(hub, request.rounds);
+      const report = request?.report && rankedReport(hub, request.report);
       const lastRoundBots = getLastRoundBots(hub, hub.roundRating?.number);
       const saved = report && await matchStore.finish(id, "interrupted", report, Date.now(), request.table, getBotDifficultyHistory(hub), lastRoundBots);
       if (!saved) await matchStore.finish(id, "interrupted", undefined, Date.now(), undefined, getBotDifficultyHistory(hub), lastRoundBots);
@@ -311,7 +302,25 @@ async function departHost(socket, current, request, explicit) {
   }
 }
 
+function tryHostTransfer(hub) {
+  const pause = hub?.hostPause;
+  if (!pause || Date.now() < pause.startedAt + pauseControlMs) return;
+  const snapshot = hostBackups.snapshot(hub);
+  const successor = transferDisconnectedHost(hub, Date.now(),
+    candidate => hub.authoritative || hostBackups.canRecover(hub, candidate, snapshot),
+    hubGameplay.get(hub)?.state.players.map(p => p.id));
+  if (!successor) return;
+  broadcastHubs();
+  if (!hub.authoritative) sendPromotion(hub, successor.socketId, snapshot, pause.startedAt);
+}
+
 function scheduleHostExpiry(hubId, pauseUntil) {
+  const pause = getHub(hubId)?.hostPause;
+  if (!pause || pause.until !== pauseUntil) return;
+  setTimeout(() => {
+    const hub = getHub(hubId);
+    if (hub?.hostPause === pause) tryHostTransfer(hub);
+  }, Math.max(0, pause.startedAt + pauseControlMs - Date.now()) + 1).unref();
   setTimeout(() => {
     const hub = getHub(hubId);
     if (!hub || hub.hostPause?.until !== pauseUntil) return;
@@ -903,13 +912,31 @@ io.on("connection", (socket) => {
   console.log("Connexion établie :", socket.id);
   if (!hubSync) socket.emit("hubs:update", getAllHubs(), Date.now());
 
-  onEvent("hubs:watch", (enabled) => hubSync?.watch(socket, enabled));
+  function reservedSeat(hub, identity, token) {
+    if (!hub?.gameStarted || hub.gameFinished) return;
+    return hub.players.find(p => !p.connected && !p.isBot && (p.accountId
+      ? p.accountId === identity.id
+      : (identity.guestId && p.guestId === identity.guestId) || (token && p.token === token)));
+  }
+  function publishReservation() {
+    const guest = socket.data.guest;
+    const identity = accountIdentity(socket) ?? (guest?.expiresAt > Date.now() && { guestId: guest.id });
+    const reserved = identity && [...listHubs()].find(hub => reservedSeat(hub, identity));
+    socket.emit("hub:reserved", reserved?.id ?? null);
+  }
+  onEvent("hubs:watch", (enabled) => {
+    hubSync?.watch(socket, enabled);
+    if (enabled === true) publishReservation();
+  });
   onEvent("hub:preview-watch", (id) => hubSync?.watchPreview(socket, id));
   onEvent("home:activity", (input, acknowledge) => {
     const isCard7 = input?.gameId === "card7";
     const guestToken = isCard7 ? input.guestToken : input;
     if (typeof acknowledge !== "function") return;
-    if (guestToken) socket.data.guest = guestSessions.read(guestToken);
+    if (guestToken) {
+      socket.data.guest = guestSessions.read(guestToken);
+      publishReservation();
+    }
     const totals = homeRoundTotals.get(isCard7 ? "card7" : "home", () => (isCard7 ? card7Store : matchStore)?.getRoundTotals() ?? { rounds24h: 0, roundsTotal: 0 });
     const extra = !isCard7 && tournamentService?.isAllowed(accountIdentity(socket)) ? tournamentService.totals() : undefined;
     void Promise.all([totals, extra]).then(([rounds, tournament]) => acknowledge({ onlinePlayers: countOnlinePlayers(),
@@ -1173,6 +1200,13 @@ io.on("connection", (socket) => {
     }
     const order = ++admissionOrder;
     try { await admit(socket, data, async (identity) => {
+      const reserved = reservedSeat(getHub(hubId), identity, data.returnToken);
+      if (reserved && !closing.has(hubId)) {
+        return resumeSeat({ hubId, token: reserved.token }, (membership, at) => {
+          if (membership) socket.emit("hub:joined", membership, at);
+          else socket.emit("hub:error", "La reprise de cette place est indisponible.");
+        });
+      }
       if (tournamentService?.isAllowed(identity) && await tournamentService.store.hasActive(identity.id)) {
         return socket.emit("hub:error", "Termine ta manche de tournoi avant de rejoindre un Hub.");
       }
@@ -1256,6 +1290,7 @@ io.on("connection", (socket) => {
       startRatingRound(hub, request.roundNumber);
       broadcastHubs();
     }
+    if (hub && !hub.authoritative) rememberRoundSeats(socket.id, request);
   });
 
   onEvent("hub:round-results", (request) => {
@@ -1427,7 +1462,13 @@ io.on("connection", (socket) => {
 
   onEvent("hub:resume", (request, acknowledge) => {
     if (typeof acknowledge !== "function") return;
+    resumeSeat(request, acknowledge);
+  });
+
+  function resumeSeat(request, acknowledge) {
     if (socket.data.offlineMode) return acknowledge(null, Date.now());
+    const table = getHub(request?.hubId);
+    tryHostTransfer(table);
     const resumed = resumeHub(socket.id, request, Date.now(), accountIdentity(socket)?.id);
     if (!resumed) {
       acknowledge(null, Date.now());
@@ -1449,7 +1490,8 @@ io.on("connection", (socket) => {
       const hub = getHub(membership.hub.id);
       if (hub) sendPromotion(hub, socket.id, hostBackups.snapshot(hub), hub.hostPause.startedAt);
     }
-  });
+    tryHostTransfer(table);
+  }
 
   onEvent("hub:host-ready", () => {
     if (!findPlayerHub(socket.id)?.hub.authoritative && completeHostResume(socket.id)) broadcastHubs();
@@ -1725,7 +1767,7 @@ io.on("connection", (socket) => {
     }
     if (current?.player.isHost && current.hub.gameStarted && !current.hub.gameFinished) {
       try {
-        const accepted = await departHost(socket, current, request, true);
+        const accepted = await departHost(socket, current, request);
         if (typeof acknowledge === "function") acknowledge(accepted, accepted ? personalMatches(current.player) : undefined);
       } catch (error) {
         socketError(socket, error, acknowledge);
@@ -1751,23 +1793,11 @@ io.on("connection", (socket) => {
     console.log("Déconnexion :", socket.id);
     const current = findPlayerHub(socket.id);
     const hadRequest = privateRequests.delete(socket.id);
-    if (current?.player.isHost && current.hub.gameStarted && !current.hub.gameFinished) {
-      if (closing.has(current.hub.id) && current.hub.startingRound !== undefined && !current.hub.authoritative) {
-        const { pauseUntil } = disconnectPlayer(socket.id);
-        if (pauseUntil !== undefined) scheduleHostExpiry(current.hub.id, pauseUntil);
-        broadcastHubs();
-        return;
-      }
-      void departHost(socket, current, null, false).catch((error) => {
-        console.error("Départ de l’hôte non enregistré :", error.code ?? error.name);
-        const fallback = disconnectPlayer(socket.id);
-        if (fallback?.pauseUntil !== undefined) scheduleHostExpiry(fallback.hubId, fallback.pauseUntil);
-        broadcastHubs();
-      });
-      return;
-    }
     if (current) hostBackups.forget(current.hub, current.player.id);
     const result = disconnectPlayer(socket.id);
+    if (current?.player.accountId && !current.player.connected) {
+      io.to(presenceSockets(current.player.accountId)).emit("hub:reserved", current.hub.id);
+    }
     if (!result && !hadRequest) return;
     broadcastHubs();
 

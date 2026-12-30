@@ -18,7 +18,7 @@ for (let i = 0; i < 100000; i++) {
   const ids = Array.from({ length: size }, (_, j) => String(j));
   const bots = ids.map((_, j) => (Math.floor(i / 15) + j) % levels.length);
   const game = start(ids, 0, random, { goal, seconds: 30 });
-  const first = ids[game.first];
+  const first = game.players[game.first].id;
   let actions = 0;
   while (game.phase !== "finished") {
     assert.ok(++actions < 10000);
@@ -27,9 +27,10 @@ for (let i = 0; i < 100000; i++) {
       continue;
     }
     const { seat } = game.decision;
-    const choice = botChoice(game, levels[bots[seat]], random);
-    assert.ok(play(game, { version: game.version, playerId: ids[seat],
-      ...(typeof choice === "string" ? { action: choice } : { action: "target", ...choice }) }, 0, random));
+    const playerId = game.players[seat].id;
+    const choice = botChoice(game, levels[bots[playerId]], random);
+    assert.ok(play(game, { version: game.version, playerId,
+      ...(typeof choice === "string" ? { action: choice } : { action: "give" in choice ? "swap" : "target", ...choice }) }, 0, random));
     group.decisions++;
   }
   group.games++;
@@ -41,7 +42,7 @@ for (let i = 0; i < 100000; i++) {
     stat.played++;
     stat.wins += Number(game.winners.includes(id)) / game.winners.length;
     stat.rounds += game.history.length;
-    stat.points += game.players[id].total;
+    stat.points += game.players.find(p => p.id === id).total;
   }
   for (const rows of game.history) for (const row of rows) {
     group.seats++;

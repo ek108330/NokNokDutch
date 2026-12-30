@@ -22,6 +22,7 @@ import { useHostTransfer } from "./network/useHostTransfer";
 import { readHubReturnToken, readHubSession, saveHubSession } from "./network/hubSession";
 import { readGuest, type GuestIdentity } from "./network/guestIdentity";
 import { serverNow, syncServerClock } from "./network/serverClock";
+import { pauseControlMs } from "../../shared/roundTiming.json";
 import type { Hub, HubAdmission, HubClosed, HubEnd, HubListing, HubMembership, HubSession, LegacyHubListing, LobbyChatMessage, RestartHubRequest, StartHubRequest } from "../../shared/hubTypes";
 import type { GameState } from "./game/gameTypes";
 import type { FriendHubInvitation, FriendPresence } from "../../shared/friends";
@@ -143,6 +144,15 @@ function App() {
   const gamesDialog = useRef<HTMLDialogElement>(null);
   const [pendingAdmission, setPendingAdmission] = useState<{ hubId: string; status: "waiting" | "capacity" | "next-round" } | null>(null);
   const [currentHub, setCurrentHub] = useState<CurrentHub | null>(null);
+  const [reservedHub, setReservedHub] = useState<string | null>(null);
+  const [resumablePause, setResumablePause] = useState<number>();
+  const pausedSince = currentHub?.manualPause?.startedAt;
+  useEffect(() => {
+    if (pausedSince === undefined) return;
+    const timer = window.setTimeout(() => setResumablePause(pausedSince),
+      Math.max(0, pausedSince + pauseControlMs - serverNow()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [pausedSince]);
   const [session, setSession] = useState(readHubSession);
   const [networkReady, setNetworkReady] = useState(false);
   const [onlineSignal, setOnlineSignal] = useState(deviceOnline);
@@ -647,7 +657,7 @@ function App() {
       const pauseDeadline = update.hostPause
         ? previous?.hostPause?.until === update.hostPause.until && previous.pauseDeadline !== undefined
           ? previous.pauseDeadline
-          : receivedAt + Math.max(0, update.hostPause.until - serverTime)
+          : receivedAt + Math.max(0, update.hostPause.startedAt + pauseControlMs - serverTime)
         : undefined;
       const resumeAt = update.manualPause?.resumeAt;
       const manualPauseClock = update.manualPause
@@ -662,7 +672,7 @@ function App() {
         ? previous.restartDeadline : receivedAt + Math.max(0, update.restartAt - serverTime);
 
       const round = hostRoundRef.current;
-      if (update.authoritative && round?.hubId === update.id) {
+      if ((update.authoritative || update.hostId !== sessionRef.current?.playerId) && round?.hubId === update.id) {
         pausedAt.current = null;
         storeHostRound(null);
         void clearHandoff().catch(() => {});
@@ -711,6 +721,7 @@ function App() {
     }
 
     function acceptMembership({ hub, session }: HubMembership, serverTime: number) {
+      setReservedHub(null);
       syncServerClock(serverTime);
       if (sessionRef.current && sessionRef.current.hubId !== hub.id) clearTable();
       if (!sessionRef.current) {
@@ -774,7 +785,11 @@ function App() {
 
     function onHubClosed({ hubId, successor, deleted }: HubClosed) {
       const current = hubRef.current;
-      if (current?.id !== hubId || !readyRef.current || leaving.current) return;
+      if (current?.id !== hubId || !readyRef.current) return;
+      if (leaving.current) {
+        if (successor && current.gameStarted) setSessionNotice(`${successor} a repris la table.`);
+        return;
+      }
       const saved = sessionRef.current;
       clearTable();
       if (socket.connected) storeReady(true);
@@ -883,6 +898,7 @@ function App() {
     socket.on("hub:admission", onAdmission);
     socket.on("hub:created", acceptMembership);
     socket.on("hub:joined", acceptMembership);
+    socket.on("hub:reserved", setReservedHub);
     let active = true;
     const connect = () => {
       if (!deviceOnline()) return;
@@ -913,6 +929,7 @@ function App() {
       socket.off("hub:admission", onAdmission);
       socket.off("hub:created", acceptMembership);
       socket.off("hub:joined", acceptMembership);
+      socket.off("hub:reserved", setReservedHub);
       window.removeEventListener("online", connect);
       window.removeEventListener("offline", disconnectFromServer);
       window.removeEventListener("ficodutch:native-network", nativeNetwork);
@@ -954,9 +971,8 @@ function App() {
   const roundGameNumber = hostRound?.gameNumber;
   useEffect(() => {
     if (!networkReady || !roundNumber || !roundVariants) return;
-    if (roundNumber > 1) {
-      socket.emit("hub:round-variants", { hubId: roundHubId, gameNumber: roundGameNumber, roundNumber, variants: roundVariants });
-    }
+    socket.emit("hub:round-variants", { hubId: roundHubId, gameNumber: roundGameNumber, roundNumber,
+      variants: roundVariants, seats: hostRoundRef.current?.state.players.filter(p => !p.hasLeft).map(p => p.id) });
     if (roundPhase === "results") {
       socket.emit("hub:round-results", { hubId: roundHubId, gameNumber: roundGameNumber, roundNumber });
     }
@@ -1219,6 +1235,9 @@ function App() {
 
   function canJoinHub(hub: HubListing) {
     if (hub.gameId === "card7" && hub.status === "finished") return false;
+    if (reservedHub === hub.id) {
+      return networkReady && !pendingAdmission && !!homeIdentity;
+    }
     const canReplaceBot = "hasBot" in hub && hub.hasBot && (
       (hub.status === "full" && !!readHubReturnToken(hub.id)) ||
       (!!account && (hub.status === "full" || hub.status === "finished") &&
@@ -1310,7 +1329,9 @@ function App() {
     }
     if (match && accountSession) return deferScreen(<MatchArchive key={path} id={match} tableSummary={!!tableMatch} {...archiveProps} />);
     if (path === "/mes-parties" && accountSession) return deferScreen(<RecentMatches {...archiveProps} />);
-    const togglePause = currentHub && currentHub.hostId === playerId && networkReady && !currentHub.gameFinished
+    const togglePause = currentHub && networkReady && !currentHub.gameFinished && !currentHub.hostPause &&
+      (currentHub.hostId === playerId || (pausedSince !== undefined && resumablePause === pausedSince &&
+        currentHub.players.some(p => p.id === playerId && p.connected && !p.isBot)))
       ? () => socket.emit("hub:pause", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
         action: currentHub.manualPause ? "resume" : "pause" }) : undefined;
     if (currentHub?.card7) return <Card7Table key={currentHub.id + currentHub.gameNumber}
@@ -1508,7 +1529,7 @@ function App() {
                             ? <button type="button" className="join-button"
                                 onClick={() => socket.emit("hub:cancel-admission", { hubId: hub.id })}>Annuler</button>
                             : <button type="button" className="join-button" disabled={offlineModePending || !canJoinHub(hub)}
-                                onClick={() => joinHub(hub.id)}>Rejoindre</button>}
+                                onClick={() => joinHub(hub.id)}>{reservedHub === hub.id ? "Reprendre" : "Rejoindre"}</button>}
                         </div>
                       </div>
                     ))}

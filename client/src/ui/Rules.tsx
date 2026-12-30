@@ -190,17 +190,22 @@ function Rules({ onBack, titleId }: RulesProps) {
               <strong>Déconnexion :</strong> un joueur déconnecté conserve ses cartes et son score. Son tour est passé si nécessaire.
             </li>
             <li>
-              <strong>Retour en ligne :</strong> il retrouve sa place et peut participer aux réactions dès sa reconnexion.
+              <strong>Retour en ligne :</strong> sa place reste réservée jusqu’à la fin de la partie, même si le Hub est complet.
+              Il peut participer aux réactions dès sa reconnexion.
             </li>
             <li>
               <strong>Départ volontaire :</strong> le joueur ne joue plus et ne réagit plus, mais ses cartes restent présentes et peuvent être échangées ou ciblées.
             </li>
           </ul>
           <p>
-            Si l'hôte se déconnecte, la partie est mise en pause
-            pendant 2 minutes. Sans reconnexion dans ce délai,
-            le Hub et la partie prennent fin. Un départ volontaire
-            de l'hôte met fin immédiatement au Hub.
+            L’hôte peut mettre en pause et reprendre à tout moment. Après 30 secondes de pause,
+            tout joueur connecté peut aussi reprendre la partie.
+          </p>
+          <p>
+            Seule la déconnexion de l’hôte met la partie en pause automatiquement.
+            Après 30 secondes d’absence, le prochain joueur humain connecté dans l’ordre
+            de la table devient hôte et le reste au retour de l’ancien hôte.
+            Si personne ne revient pendant deux minutes, le Hub ferme.
           </p>
         </section>
 

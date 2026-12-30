@@ -6,7 +6,7 @@ import { Clock3 } from "lucide-react";
 import { GAME_CONFIG } from "../config/gameConfig";
 import type { Hub, HubOption, HubOptions, HubPlayer } from "../../../shared/hubTypes";
 import type { RewardBadge } from "../../../shared/rewardTypes";
-import { roundStartMs } from "../../../shared/roundTiming.json";
+import { roundStartMs, pauseControlMs } from "../../../shared/roundTiming.json";
 import { memorizationLimit } from "../game/memorization";
 import { anonymousThemeName } from "../game/anonymousProfiles";
 import type { CardTarget, GameState } from "../game/gameTypes";
@@ -332,7 +332,7 @@ export default function RoundScreen({
         {!(modern && hostPaused) && <div className="game-actions">{settings}</div>}
         <section className="round-results" aria-labelledby="pause-title">
           {hostPaused && pause.deadline !== undefined && <PerimeterClock remaining={pause.deadline - now}
-            duration={GAME_CONFIG.network.reconnectGracePeriodSeconds * 1_000} label="Délai de reprise" radius={15} />}
+            duration={pauseControlMs} label="Délai de reprise" radius={15} />}
           {modern && hostPaused && settings}
           <h1 id="pause-title">{transfer ? "Transfert de la table" : hostPaused ? "Partie en pause" : "Reconnexion à la table"}</h1>
           <p role="status">{transfer ? "Le nouvel hôte reprend la partie." : hostPaused ? "En attente du retour de l’hôte." : "Ta place est conservée."}</p>

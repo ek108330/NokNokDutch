@@ -2,12 +2,43 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { card7Tables } = require("./card7");
 
-function firstTarget(view) {
-  const targetId = view.options[0];
-  const target = view.players.find(p => p.id === targetId);
-  return view.decision.targetCard.kind === "erase" ?
-    { targetId, cardId: target.cards.find(c => c.kind === "number").id } : { targetId };
+function chooseTurn(hub) {
+  const { decision, options, players } = hub.card7;
+  const actor = players[decision.seat];
+  if (decision.targetCard?.kind === "erase") {
+    const target = players.find(p => p.id === options[0]);
+    return { targetId: target.id, cardId: target.cards.find(c => c.kind === "number").id };
+  }
+  if (decision.targetCard?.kind === "swap") {
+    const target = players.find(p => p.id === options[0]);
+    return { targetId: target.id, give: actor.cards.find(c => c.kind === "number").id,
+      take: target.cards.find(c => c.kind === "number").id };
+  }
+  return options.length ? { targetId: options[0] } : !decision.forced && actor.drawn ? "stop" : "draw";
 }
+
+test("Card7 : un joueur absent passe automatiquement à son délai et conserve sa place à la manche suivante", t => {
+  t.mock.timers.enable({ apis:["Date","setTimeout"], now:1000 });
+  const players = ["Kevin","Renaldo"].map(id => ({ id, connected:true }));
+  const hub = { id:"retour", players, gameNumber:1, seconds:15 };
+  const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
+  tables.begin(hub);
+  const absent = players.find(p => p.id === hub.card7.players[hub.card7.decision.seat].id);
+  const host = players.find(p => p !== absent);
+  host.isHost = true;
+  absent.connected = false;
+  tables.refresh(hub);
+  t.mock.timers.tick(14999);
+  assert.equal(hub.card7.players.find(p => p.id === absent.id).status,"active");
+  t.mock.timers.tick(1);
+  assert.equal(hub.card7.players.find(p => p.id === absent.id).status,"stopped");
+  t.mock.timers.tick(15000);
+  assert.equal(hub.card7.phase,"results");
+  tables.action({hub, player:host}, {hubId:hub.id, gameNumber:1, version:hub.card7.version, choice:"next"});
+  assert.equal(hub.card7.round,2);
+  assert.deepEqual(hub.card7.players.map(p => p.id).sort(), ["Kevin","Renaldo"]);
+  tables.drop(hub);
+});
 
 test("Card7 : seul l’hôte relance après enregistrement et les commandes de la première partie expirent", async () => {
   const players = ["A","B"].map((id,i) => ({ id, accountId: id, isHost: !i, connected: true }));
@@ -24,10 +55,10 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
   action(players[0], "replay");
   assert.equal(hub.gameNumber, 8);
   for (let i=0; i<500 && !hub.gameFinished; i++) {
-    const { decision, options, saving } = hub.card7;
+    const { decision, saving } = hub.card7;
     if (saving) await new Promise(resolve => setImmediate(resolve));
     else if (!decision) action(players[0], "next");
-    else action(players[decision.seat], options.length ? firstTarget(hub.card7) : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw");
+    else action(players.find(p => p.id === hub.card7.players[decision.seat].id), chooseTurn(hub));
   }
   assert.equal(hub.card7.phase, "finished");
   action(players[0], "replay");
@@ -38,12 +69,12 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
   action(players[0], "replay");
   assert.equal(hub.gameNumber, 9);
   assert.equal(hub.card7.round, 1);
-  assert.deepEqual(hub.card7.players.map(p => [p.id,p.total]), [["A",0],["B",0]]);
+  assert.deepEqual(hub.card7.players.map(p => [p.id,p.total]).sort(), [["A",0],["B",0]]);
   assert.ok(saved.length && saved.every(row => row.match === "room:8"));
   assert.deepEqual([hub.seconds,hub.endThreshold,hub.isPrivate,hub.botDifficulty], [45,100,true,"expert"]);
   assert.ok(!hub.roundRating && !hub.resultsRound && !hub.gameFinished);
   const { decision, options, version } = hub.card7;
-  action(players[decision.seat], options.length ? firstTarget(hub.card7) : "stop", 8);
+  action(players.find(p => p.id === hub.card7.players[decision.seat].id), options.length ? { targetId: options[0] } : "stop", 8);
   assert.equal(hub.card7.version, version);
   tables.drop(hub);
 });
@@ -55,9 +86,9 @@ test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second l
   const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
   tables.begin(hub);
   for (let i=0; i<100 && hub.card7.decision; i++) {
-    const { decision, version, options } = hub.card7;
-    const player = players[decision.seat];
-    const choice = options.length ? firstTarget(hub.card7) : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw";
+    const { decision, version } = hub.card7;
+    const player = players.find(p => p.id === hub.card7.players[decision.seat].id);
+    const choice = chooseTurn(hub);
     tables.action({ hub, player }, { version, hubId: hub.id, gameNumber: 1, choice });
   }
   const request = { version: hub.card7.version, hubId: hub.id, gameNumber: 1, choice: "next" };

@@ -152,7 +152,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     }
     if (request.choice === "next") {
       if (entry.pending || hub.seatingFriends || entry.game.phase !== "results" ||
-          hub.players.some(p => p.waitingForBot || (!p.connected && !p.isBot))) return;
+          hub.players.some(p => p.waitingForBot)) return;
       if (canContinueAlone(hub, player)) seatHubBot(hub, createHubBot(hub, !!hub.tracked));
       const now = Date.now();
       if (!advanceRound(entry.game, hub, now)) return;

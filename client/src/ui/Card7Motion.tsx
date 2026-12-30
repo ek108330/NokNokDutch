@@ -46,19 +46,21 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       const item = root.children[index];
       const seat = seats.find(node => node.dataset.player === player);
       if (!seat || !item || !piles[1]) return;
-      const delay = index * step;
+      const delay = kind === "swap" ? 0 : index * step;
       const flying = item.querySelector(".c7-flight");
       if (!flying || reduced) return;
       if (kind === "discard" && table.querySelector('.c7-effect-card [data-card="' + card.id + '"]')) return;
       const hand = seat.querySelector(".c7-hand")!;
       const destination = hand.querySelector('[data-card="' + card.id + '"]');
       const toDiscard = kind === "discard" || kind === "erase";
-      const from = toDiscard ? hand : kind === "assign" ? seats.find(node => node.dataset.player === source) ?? hand : piles[0];
+      const from = toDiscard ? hand : kind === "assign" || kind === "swap" ?
+        seats.find(node => node.dataset.player === source)?.querySelector(".c7-hand") ?? hand : piles[0];
       const to = toDiscard ? piles[1] : kind === "reveal" || kind === "assign" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? destination ?? hand : destination ?? hand;
       const [x,y] = point(from);
       const [u,v] = point(to);
       const pose = (a: number,b: number,angle: number,scale: number) =>
         "translate3d(" + a + "px," + b + "px,0) translate(-50%,-50%) rotate(" + angle + "deg) scale(" + scale + ")";
+      const curve = kind === "swap" ? (index ? 36 : -36) : -18;
       if (kind === "erase") {
         const lift = pose(x + (u - x) * .28, y + (v - y) * .28, -6, 1.18);
         play(flying, [
@@ -78,10 +80,10 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       play(flying, [
         { opacity: 0, transform: pose(x,y,-14,.7) },
         { opacity: 1, offset: .13 },
-        { opacity: 1, transform: pose((x+u)/2,(y+v)/2-18,6,1.08), offset: .48 },
+        { opacity: 1, transform: pose((x+u)/2 + (kind === "swap" ? curve : 0),(y+v)/2+curve,6,1.08), offset: .48 },
         { opacity: 0, transform: pose(u,v,0,.75) },
-      ], delay, 530);
-      if (destination && to === destination) play(destination, [{ opacity: 0 }, { opacity: 1 }], delay + 330, 150);
+      ], delay, kind === "swap" ? 780 : 530);
+      if (destination && to === destination) play(destination, [{ opacity: 0 }, { opacity: 1 }], delay + (kind === "swap" ? 590 : 330), 150);
     });
     const duration = moves.some(m => m.kind === "seven") ? sevenMs : moves.some(showsPanel) ? panelMs : 1400;
     const timer = window.setTimeout(() => finish(sequence), duration);

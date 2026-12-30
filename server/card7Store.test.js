@@ -64,7 +64,7 @@ test("Card7 isole les RN, protège les nouveaux comptes et conserve chaque manch
   assert.deepEqual(await reloaded.getRoundTotals(), { roundsTotal: 2, rounds24h: 2 });
   const offline = { match: randomUUID()+":1", number: 1, endedAt: now+1, ranked: true,
     row: { ...input.rows[0], finished: true, won: true, six: true } };
-  assert.equal(await store.importOffline(a.id, { ...offline, row: { ...offline.row, points: 110 } }), false);
+  assert.equal(await store.importOffline(a.id, { ...offline, row: { ...offline.row, points: 125 } }), false);
   await store.importOffline(a.id, offline);
   await store.importOffline(a.id, offline);
   const local = await store.profile(a.id);
@@ -74,8 +74,11 @@ test("Card7 isole les RN, protège les nouveaux comptes et conserve chaque manch
   assert.equal(local.stats.six,1);
   assert.equal(local.stats.wins,1);
   assert.equal(await store.importOffline(a.id, { ...offline, match: randomUUID()+":2",
-    row: { ...offline.row, six: false, bonus: true, points: 109 } }), true);
-  assert.equal((await store.profile(a.id)).stats.best,109);
+    row: { ...offline.row, six: false, bonus: true, bonusPoints: 30, hadChance: false, stats:{chances:0}, points: 124 } }), true);
+  assert.equal((await store.profile(a.id)).stats.best,124);
+  const { rows } = await schema.query("SELECT result FROM rounds WHERE account_id=$1 AND NOT ranked", [a.id]);
+  assert.ok(rows.some(({result}) => result.bonusPoints === 30 && result.hadChance === false));
+  assert.ok(rows.some(({result}) => result.stats.chances === 1 && result.hadChance === true));
   const tie = await store.record({ ...input, number: 3, rows: input.rows.slice(0,2).map(row => ({ ...row, points: 12 })) });
   const favorite = tie.find(row => row.accountId === ids[0]);
   assert.ok(favorite.after < favorite.before && favorite.after > 50);

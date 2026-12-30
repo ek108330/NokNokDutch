@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { CircleHelp, Pause, Play } from "lucide-react";
 import type { HubEmoji } from "../../../shared/hubTypes";
-import { pauseResumeMs } from "../../../shared/roundTiming.json";
+import { pauseResumeMs, pauseControlMs } from "../../../shared/roundTiming.json";
 import PerimeterClock from "./PerimeterClock";
 import TableEmojiPicker from "./TableEmojiPicker";
 
@@ -38,13 +38,17 @@ export function TableToolbar({ left, report, settings, invitations, chooseEmoji,
 
 }
 
-export function TablePause({ pauseRemaining, settings, chat }: {
-  pauseRemaining: number | null; settings?: ReactNode; chat?: ReactNode;
+export function TablePause({ pauseRemaining, settings, chat, hostRemaining }: {
+  pauseRemaining: number | null; settings?: ReactNode; chat?: ReactNode; hostRemaining?: number;
 }) {
   return <div className="table-pause-overlay">
     <section className="table-pause-panel" aria-labelledby="table-pause-title">
       {settings}
       <h1 id="table-pause-title" aria-live="polite">{pauseRemaining === null ? "Partie en pause" : "Reprise de la partie"}</h1>
+      {hostRemaining !== undefined && <>
+        <PerimeterClock remaining={hostRemaining} duration={pauseControlMs} label="Délai de reprise" />
+        <p>En attente du retour de l’hôte.</p>
+      </>}
       {pauseRemaining !== null && <>
         <PerimeterClock remaining={pauseRemaining} duration={pauseResumeMs} label="Reprise dans" />
         <strong className="pause-countdown-number" aria-hidden="true">

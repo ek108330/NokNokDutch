@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { guestName, guestIdentity, openSettings, discardDrawn, activeTurn, drawDeck, drawnCard, expectTableFits, fixDeckOrder, openLobby, openManagement,
+import { guestName, openSettings, discardDrawn, activeTurn, drawDeck, drawnCard, expectTableFits, fixDeckOrder, openLobby, openManagement,
   openTwoPlayerHub, turnClock, expectLocalTurn, resolveTableDeparture } from "./tableFlow";
 
 async function setConnection(page: Page, online: boolean) {
@@ -57,7 +57,7 @@ test("reconnexion de l’invité après une coupure et un rechargement", async (
 });
 
 test("la déconnexion de l’hôte transmet les cartes et le chronomètre au joueur connecté", async ({ page: host, browser, baseURL }, testInfo) => {
-  test.setTimeout(60_000);
+  test.setTimeout(95_000);
   await fixDeckOrder(host);
   const guest = await browser.newPage({ baseURL });
   try {
@@ -70,7 +70,13 @@ test("la déconnexion de l’hôte transmet les cartes et le chronomètre au jou
 
     await setConnection(host, false);
     await guest.setViewportSize({ width: 390, height: 844 });
+    const pause = guest.getByRole("heading", { name: "Partie en pause" });
+    await expect(pause).toBeVisible();
+    const started = Date.now();
+    await expect(pause).toBeHidden({ timeout: 36_000 });
+    expect(Date.now() - started).toBeGreaterThan(28_000);
     const management = await openManagement(guest);
+    await expect(management.getByText("Déconnecté")).toBeVisible();
     await expect(management.getByRole("button", { name: `Retirer ${guestName("AlicePause")}` })).toHaveCount(0);
     await guest.screenshot({ path: testInfo.outputPath("03-nouvel-hote-portrait.png") });
     await management.getByRole("button", { name: "Fermer" }).click();
@@ -82,9 +88,10 @@ test("la déconnexion de l’hôte transmet les cartes et le chronomètre au jou
     await guest.setViewportSize({ width: 844, height: 390 });
     await guest.screenshot({ path: testInfo.outputPath("04-table-reprise-paysage.png") });
     await setConnection(host, true);
-    await expect(guestIdentity(host)).toBeVisible();
+    await expect(host.locator(".position-bottom .player-name-text")).toHaveText(guestName("AlicePause"));
+    await expect(host.locator(".pause-trigger")).toHaveCount(0);
     await discardDrawn(guest);
-    await expectLocalTurn(guest);
+    await expectLocalTurn(host);
   } finally {
     await guest.close();
   }

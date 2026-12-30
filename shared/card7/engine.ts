@@ -12,20 +12,21 @@ type Player = {
   cards: Card[];
   eliminationCard?: Extract<Card, { kind: "number" }>;
   voluntary?: boolean;
+  hadChance?: boolean;
   attacks?: string[];
   drawn?: boolean;
   total: number;
 };
 export type Move = {
   source?: string;
-  kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "erase" | "save" | "out" | "seven" | "straight";
+  kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "erase" | "save" | "out" | "seven" | "straight" | "swap";
   player: string;
   card: Card;
 };
 type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card; source?: number } };
 type Decision = { seat: number; deadline: number; forced?: boolean; selfOnly?: boolean; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number;
-  straight?: boolean; lost?: number; attacks?: string[]; elapsed?: number };
+  straight?: boolean; lost?: number; attacks?: string[]; elapsed?: number; hadChance?: boolean; bonusPoints?: number };
 export const goals = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] as const;
 type Settings = { goal: typeof goals[number]; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
@@ -47,12 +48,16 @@ export type Game = {
   winners: string[];
   phase: "playing" | "results" | "finished" | "abandoned";
 };
+export type Swap = { targetId: string; give: number; take: number };
 type Command = { version: number; playerId: string } & (
   | { action: "draw" | "stop" | "timeout" }
   | { action: "target"; targetId: string; cardId?: number }
+  | ({ action: "swap" } & Swap)
 );
 
 function deal(game: Game, now: number, random: () => number) {
+  shuffle(game.players, random);
+  game.first = Math.floor(random() * game.players.length);
   game.roundStarted = now;
   game.next = game.first;
   resolve(game, now, random);
@@ -65,7 +70,7 @@ export function start(ids: string[], now: number, random: () => number,
       ![15, 30, 45, 60].includes(settings.seconds)) throw new Error("Configuration Card7 invalide");
   const game: Game = {
     motion: { at: now, moves: [] }, settings: { ...settings }, players: ids.map(id => ({ id, status: "active", drawn: false, cards: [], total: 0, stats: counters() })),
-    stock: shuffle(deck(), random), discard: [], stack: [], first: Math.floor(random() * ids.length),
+    stock: shuffle(deck(), random), discard: [], stack: [], first: 0,
     next: 0, version: 1, decision: null, history: [], roundWinners: [], winners: [], phase: "playing",
   };
   deal(game, now, random);
@@ -76,8 +81,21 @@ function eligible(game: Game, seat: number, card: Card, selfOnly = false) {
   if (card.kind === "erase") {
     return game.players.filter((p, i) => (!selfOnly || i === seat) && p.status === "active" && p.cards.some(c => c.kind === "number"));
   }
+  if (card.kind === "swap") {
+    if (!game.players[seat].cards.some(c => c.kind === "number")) return [];
+    return game.players.filter((p, i) => i !== seat && p.status === "active" && p.cards.some(c => c.kind === "number"));
+  }
   return game.players.filter((player, index) => player.status === "active" &&
     (card.kind !== "chance" || (index !== seat && !player.cards.some(item => item.kind === "chance"))));
+}
+
+export function swaps(game: Game): Swap[] {
+  const d = game.decision;
+  if (d?.targetCard?.kind !== "swap") return [];
+  const own = game.players[d.seat].cards.filter(c => c.kind === "number");
+  return eligible(game, d.seat, d.targetCard).flatMap(p =>
+    p.cards.filter(c => c.kind === "number").flatMap(take =>
+      own.map(give => ({ targetId: p.id, give: give.id, take: take.id }))));
 }
 
 export function targets(game: Game) {
@@ -98,7 +116,7 @@ export const staggerMs = 570;
 
 export function showsPanel(move: Move) {
   return move.kind === "erase" || move.kind === "out" || move.kind === "seven" || move.kind === "straight" ||
-    (move.kind !== "discard" && ["chance", "last", "four", "erase"].includes(move.card.kind));
+    (move.kind !== "discard" && ["chance", "last", "four", "swap", "erase"].includes(move.card.kind));
 }
 
 export function botDelay(game: Game, now: number) {
@@ -134,6 +152,7 @@ function assign(game: Game, card: Card, seat: number, source: number) {
     for (let i = 0; i < count; i++) game.stack.push({ seat, action: "draw", forced: true, effect });
   } else {
     if (card.kind !== "chance") game.players[seat].stats.received++;
+    else game.players[seat].hadChance = true;
     game.players[seat].cards.push(card);
   }
 }
@@ -152,12 +171,13 @@ function finishRound(game: Game) {
   clearStack(game);
   game.decision = null;
   const results = game.players.map(player => {
-    const { points, bonus, straight } = score(player.cards, player.status === "out" || player.status === "left", player.status === "stopped");
+    const hadChance = !!player.hadChance || player.stats.chances > 0 || player.cards.some(c => c.kind === "chance");
+    const { points, bonus, straight } = score(player.cards, player.status === "out" || player.status === "left", player.status === "stopped", hadChance);
     player.total += points;
     return { voluntary: !!player.voluntary, six: player.status === "stopped" && player.cards.filter(c => c.kind === "number").length === 6,
       straight, lost: player.status === "out" ? score(player.cards).points : 0, attacks: player.attacks,
       elapsed: Math.max(0, (game.motion?.at ?? 0) - (game.roundStarted ?? game.motion?.at ?? 0)),
-      stats: player.stats, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
+      stats: player.stats, hadChance, bonusPoints: bonus, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
   });
   game.history.push(results);
   const remaining = results.filter(result => result.status !== "left");
@@ -169,40 +189,65 @@ function finishRound(game: Game) {
   if (game.phase === "finished") game.winners = remaining.filter(result => result.total === best).map(result => result.id);
 }
 
+function receiveNumber(game: Game, seat: number, card: Extract<Card, { kind: "number" }>, source?: number, forced = false) {
+  const player = game.players[seat];
+  const chance = player.cards.find(item => item.kind === "chance");
+  const duplicate = player.cards.find(item => item.kind === "number" && item.value === card.value);
+  if (!duplicate) {
+    player.cards.push(card);
+    if (card.value >= 10 && [10, 11, 12].every(n => player.cards.some(c => c.kind === "number" && c.value === n))) {
+      player.stats.trio = 1;
+    }
+    if (score(player.cards).bonus) {
+      if (forced) player.stats.forcedSeven = 1;
+      move(game, "seven", seat, card);
+      announceStraight(game, seat);
+      finishRound(game);
+    }
+  } else if (chance) {
+    move(game, "save", seat, chance);
+    for (const spent of [duplicate, card, chance]) move(game, "discard", seat, spent);
+    player.stats.chances++;
+    player.cards = player.cards.filter(item => item !== duplicate && item !== chance);
+    game.discard.push(duplicate, card, chance);
+  } else {
+    player.eliminationCard = card;
+    if (source !== undefined && source !== seat) game.players[source].stats.eliminations++;
+    move(game, "out", seat, card);
+    player.status = "out";
+  }
+}
+
+function exchange(game: Game, seat: number, swap: Card, choice: Swap) {
+  const other = game.players.findIndex(p => p.id === choice.targetId);
+  const a = game.players[seat], b = game.players[other];
+  const give = a.cards.find(c => c.id === choice.give);
+  const take = b.cards.find(c => c.id === choice.take);
+  if (give?.kind !== "number" || take?.kind !== "number") return;
+  // Remove both cards before testing either incoming number for duplicates.
+  a.cards.splice(a.cards.indexOf(give), 1);
+  b.cards.splice(b.cards.indexOf(take), 1);
+  (a.attacks ??= []).push(b.id);
+  recordMove(game, { kind: "swap", source: a.id, player: b.id, card: give });
+  recordMove(game, { kind: "swap", source: b.id, player: a.id, card: take });
+  receiveNumber(game, seat, take);
+  receiveNumber(game, other, give, seat);
+  game.discard.push(swap);
+  move(game, "discard", seat, swap);
+}
+
 function receive(game: Game, seat: number, card: Card, deadline: number, initial: boolean, effect?: Task["effect"]) {
   const series = effect?.card;
   const player = game.players[seat];
   player.drawn = true;
   const reveal = card.kind !== "number" && (card.kind !== "chance" || player.cards.some(item => item.kind === "chance"));
   move(game, reveal ? "reveal" : initial ? "deal" : "draw", seat, card);
-  const chance = player.cards.find(item => item.kind === "chance");
   if (card.kind === "number") {
-    const duplicate = player.cards.find(item => item.kind === "number" && item.value === card.value);
-    if (!duplicate) {
-      player.cards.push(card);
-      if (card.value >= 10 && [10, 11, 12].every(n => player.cards.some(c => c.kind === "number" && c.value === n))) {
-        player.stats.trio = 1;
-      }
-      if (score(player.cards).bonus) {
-        if (effect) player.stats.forcedSeven = 1;
-        move(game, "seven", seat, card);
-        announceStraight(game, seat);
-        finishRound(game);
-      }
-    } else if (chance) {
-      move(game, "save", seat, chance);
-      for (const spent of [duplicate, card, chance]) move(game, "discard", seat, spent);
-      player.stats.chances++;
-      player.cards = player.cards.filter(item => item !== duplicate && item !== chance);
-      game.discard.push(duplicate, card, chance);
-    } else {
-      player.eliminationCard = card;
-      if (effect?.source !== undefined && effect.source !== seat) game.players[effect.source].stats.eliminations++;
-      move(game, "out", seat, card);
-      player.status = "out";
-    }
-  } else if (card.kind === "chance" && !chance) player.cards.push(card);
-  else if (series?.kind === "four" && (card.kind === "erase" || card.kind === "four" || card.kind === "last")) {
+    receiveNumber(game, seat, card, effect?.source, !!effect);
+  } else if (card.kind === "chance" && !player.cards.some(c => c.kind === "chance")) {
+    player.hadChance = true;
+    player.cards.push(card);
+  } else if (series?.kind === "four" && (card.kind === "erase" || card.kind === "four" || card.kind === "last" || card.kind === "swap")) {
     const marker = game.stack.findLast(t => t.action === "survived" && t.effect?.card.id === series.id)!;
     (marker.deferred ??= []).push(card);
   } else resolveTarget(game, seat, card, deadline);
@@ -210,7 +255,7 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
 
 function resolveTarget(game: Game, seat: number, card: Card, deadline: number, selfOnly = false) {
   const player = game.players[seat];
-  if (!["chance", "erase"].includes(card.kind) && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
+  if (!["chance", "swap", "erase"].includes(card.kind) && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
   else if (eligible(game, seat, card, selfOnly).length) game.decision = { seat, deadline, targetCard: card, selfOnly };
   else {
     move(game, "discard", seat, card);
@@ -275,7 +320,14 @@ export function play(game: Game, command: Command, now: number, random: () => nu
       game.players[decision.seat].id !== command.playerId ||
       (command.action === "timeout") !== (now >= decision.deadline)) return false;
   const { targetCard, seat } = decision;
-  if (targetCard?.kind === "erase") {
+  if (targetCard?.kind === "swap") {
+    const choices = swaps(game);
+    const swap = command.action === "timeout" ? choices[Math.floor(random() * choices.length)] :
+      command.action === "swap" && choices.find(c => c.targetId === command.targetId && c.give === command.give && c.take === command.take);
+    if (!swap) return false;
+    game.motion = { at: now, moves: [] };
+    exchange(game, seat, targetCard, swap);
+  } else if (targetCard?.kind === "erase") {
     const choices = erasures(game);
     const choice = command.action === "timeout" ? choices[Math.floor(random() * choices.length)] :
       command.action === "target" && choices.find(c => c.player.id === command.targetId && c.card.id === command.cardId);
@@ -335,7 +387,7 @@ export function leave(game: Game, id: string, now: number, random: () => number,
     }
     game.decision = null;
   }
-  if (!abandoned && game.decision?.targetCard && !["chance", "erase"].includes(game.decision.targetCard.kind) &&
+  if (!abandoned && game.decision?.targetCard && !["chance", "swap", "erase"].includes(game.decision.targetCard.kind) &&
       game.players.filter(p => p.status === "active").length === 1) {
     const { targetCard, seat } = game.decision;
     game.decision = null;
@@ -354,13 +406,11 @@ export function nextRound(game: Game, now: number, random: () => number, arrival
   if (!seats.length || seats.length + arrivals.length < 2 || seats.length + arrivals.length > 6 || new Set(arrivals).size !== arrivals.length ||
       arrivals.some(id => !id || seats.some(player => player.id === id))) return false;
   game.motion = { at: now, moves: [] };
-  do { game.first = (game.first + 1) % game.players.length; }
-  while (game.players[game.first].status === "left");
-  game.first = seats.indexOf(game.players[game.first]);
   for (const player of game.players) {
     player.cards = [];
     delete player.eliminationCard;
     delete player.attacks;
+    delete player.hadChance;
     player.drawn = player.voluntary = false;
     player.stats = counters();
     player.status = "active";

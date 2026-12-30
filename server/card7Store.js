@@ -182,6 +182,8 @@ async function createCard7Store(db) {
     const result = { accountId, stats, points: row.points, status: row.status, straight: row.straight === true,
       finished: row.finished === true, won: row.finished === true && row.won === true,
       roundWon: row.roundWon === true, bonus: row.bonus === true, six: row.six === true,
+      hadChance: row.hadChance === true || stats.chances > 0,
+      bonusPoints: row.bonus === true ? (row.bonusPoints === 30 && !row.hadChance && !stats.chances ? 30 : 15) : 0,
       voluntary: row.voluntary !== false };
     await record({ match: "local:" + accountId + ":" + match, number, at: Math.min(Date.now(), endedAt),
       ranked: false, rows: [result] });

@@ -5,7 +5,7 @@ import { botChoice } from "../../shared/card7/bot.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deck, deckSize, score, type Card } from "../../shared/card7/deck.ts";
-import { botDelay, start, play, leave, nextRound, targets, type Game } from "../../shared/card7/engine.ts";
+import { botDelay, start, play, leave, nextRound, swaps, targets, type Game } from "../../shared/card7/engine.ts";
 
 const random = () => 0;
 type Face = number | Exclude<Card["kind"], "number" | "minus">;
@@ -18,6 +18,7 @@ function take(stock: Card[], face: Face) {
 
 function setup(hands: Face[][], draws: Face[]) {
   const game = start(hands.map((_, index) => String(index)), 0, random);
+  game.players.sort((a,b) => a.id.localeCompare(b.id));
   game.stock = deck();
   game.discard = [];
   game.stack = [];
@@ -51,23 +52,136 @@ function conserved(game: Game) {
 
 test("Card7 : composition et priorités de calcul", () => {
   const cards = deck();
-  assert.equal(cards.length, 97);
+  assert.equal(cards.length, 100);
   for (let value = 0; value <= 12; value++) {
     assert.equal(cards.filter(card => card.kind === "number" && card.value === value).length, Math.max(1, value));
   }
-  for (const kind of ["last", "four", "chance", "erase"]) assert.equal(cards.filter(card => card.kind === kind).length, 3);
+  for (const kind of ["last", "four", "chance", "swap", "erase"]) assert.equal(cards.filter(card => card.kind === kind).length, 3);
   const hand = (faces: Face[]) => faces.map(face => take(cards, face));
-  assert.equal(score(hand([0, 3, 5, 6, 8, 9, 12, -10, -8, -6, -4, -2, "half"])).points, 15);
+  assert.equal(score(hand([0, 3, 5, 6, 8, 9, 12, -10, -8, -6, -4, -2, "half"])).points, 36);
   const example = setup([[1, 4, 7, 8, 9, 11, 12, "half", -10], []], []).players[0].cards;
-  assert.equal(score(example).points, 31);
+  assert.equal(score(example).points, 51);
   assert.equal(score(example, true).points, 0);
+});
+
+test("Card7 : les divisions successives suivent les malus, le 7 d’or dépend de toute la manche", () => {
+  const cards = setup([[4,5,6,7,8,9,10,-4,"half"], []], []).players[0].cards;
+  assert.equal(score([...cards, {kind:"half", id:200}]).points, 46); // 45 → 22 → 11 + 5 + 30
+  for (const protectedHand of [false,true]) {
+    const game = setup([[1,2,3,4,5,6], [8]], protectedHand ? ["chance",7] : [7]);
+    game.players[1].status = "stopped";
+    if (protectedHand) act(game, "draw");
+    act(game, "draw");
+    const row = game.history[0][0];
+    assert.equal(row.hadChance, protectedHand);
+    assert.equal(row.bonusPoints, protectedHand ? 15 : 30);
+    assert.equal(row.points, protectedHand ? 57 : 72);
+    assert.ok(nextRound(game, 0, random));
+    assert.ok(game.players.every(p => !p.hadChance && !p.stats.chances));
+  }
+  const spent = setup([[1,2,3,4,5,8], []], ["chance",8,6,7]);
+  spent.players[1].status = "stopped";
+  for (let i=0; i<4; i++) act(spent, "draw");
+  assert.equal(spent.history[0][0].stats.chances, 1);
+  assert.equal(spent.history[0][0].points, 57);
+  conserved(spent);
+});
+
+test("Card7 : échange simultané, deux doublons, Seconde chance et élimination", () => {
+  const game = setup([[5,8,"chance",-2], [8,5,"half"], [10]], ["swap"]);
+  game.players[2].status = "stopped";
+  act(game, "draw");
+  assert.equal(swaps(game).length, 4);
+  const [a,b] = game.players;
+  const command = { action: "swap" as const, version: game.version, playerId: a.id, targetId: b.id,
+    give: a.cards[0].id, take: b.cards[0].id };
+  for (const invalid of [{give:a.cards[2].id}, {take:b.cards[2].id}, {targetId:a.id}, {targetId:"2"}]) {
+    assert.equal(play(game, {...command,...invalid},0,random), false);
+  }
+  assert.ok(play(game, command,0,random));
+  assert.equal(game.motion!.moves.filter(m => m.kind === "swap").length, 2);
+  assert.deepEqual(a.cards.map(c=>c.kind), ["minus"]);
+  assert.equal(a.stats.chances, 1);
+  assert.equal(b.status, "out");
+  assert.equal(b.eliminationCard?.value, 5);
+  assert.equal(a.stats.eliminations, 1);
+  assert.equal(game.discard.at(-1)?.kind, "swap");
+  conserved(game);
+});
+
+test("Card7 : Swap sans cible, départ de la cible et échange aléatoire au délai", () => {
+  for (const hands of [[[],[6]], [[5],["chance"]]] as Face[][][]) {
+    const game = setup(hands, ["swap"]);
+    act(game,"draw");
+    assert.equal(game.discard[0].kind, "swap");
+    assert.equal(game.decision?.seat, 1);
+    conserved(game);
+  }
+  const left = setup([[5],[6],[]],["swap"]);
+  act(left,"draw");
+  assert.ok(leave(left,"1",0,random));
+  assert.equal(left.discard[0].kind, "swap");
+  assert.equal(left.decision?.seat,2);
+  conserved(left);
+  const swap = setup([[5,3],[6,9]],["swap"]);
+  act(swap,"draw");
+  act(swap,"timeout");
+  assert.deepEqual(swap.players.map(p=>p.cards.map(c=>c.kind === "number" && c.value)), [[3,6],[9,5]]);
+  conserved(swap);
+});
+
+test("Card7 : Swap différé après ×4, annulé si doublon ou fin de manche", () => {
+  for (const finish of ["normal", "doublon", "sept"]) {
+    const game = setup([[12],finish === "sept" ? [1,2,3,4,5,6] : [8]],
+      ["four","swap",finish === "doublon" ? 8 : 7,9,10]);
+    act(game,"draw");
+    act(game,1);
+    act(game,"draw");
+    assert.equal(project(game).effects[0].deferred[0].kind, "swap");
+    act(game,"draw");
+    if (finish === "normal") {
+      act(game,"draw");
+      assert.equal(game.decision?.forced,true);
+      act(game,"draw");
+      assert.equal(game.decision?.targetCard?.kind,"swap");
+      act(game,"timeout");
+    } else assert.equal(game.decision?.targetCard, undefined);
+    assert.equal(game.discard.filter(c=>c.kind==="swap").length, 1);
+    conserved(game);
+  }
+});
+
+test("Card7 : les cinq difficultés ripostent, puis départagent au cumul, à la manche et au hasard", () => {
+  const game = setup([[12], [4], [6], [6], [7]], [-2]);
+  act(game,"draw");
+  const [me,low,high,tie,leader] = game.players;
+  me.total = 800;
+  leader.total = 700;
+  for (const p of [low,high,tie]) p.attacks = [me.id];
+  low.total = 30;
+  high.total = 20;
+  for (const level of ["beginner","easy","standard","standard-v2","expert"] as const) {
+    assert.deepEqual(botChoice(game,level,random),{targetId: low.id});
+  }
+  high.total = tie.total = 30;
+  assert.deepEqual(botChoice(game,"expert",random),{targetId: high.id});
+  assert.deepEqual(botChoice(game,"expert",()=>.99),{targetId: tie.id});
+  for (const p of [low,high,tie]) p.status = "out";
+  assert.deepEqual(botChoice(game,"expert",random),{targetId:leader.id});
+});
+
+test("Card7 : le bot choisit le meilleur Swap sans s’éliminer, à gain égal il élimine", () => {
+  const game = setup([[3,8],[12,7],[12,3,8]],["swap"]);
+  act(game,"draw");
+  const [me,,other] = game.players;
+  assert.deepEqual(botChoice(game,"expert",random),{targetId:other.id,give:me.cards[0].id,take:other.cards[0].id});
 });
 
 test("Card7 : la suite porte sur tous les numéros, après les malus et avant le 7 d’or", () => {
   const examples: [Face[], number, number][] = [
     [[2,4,3],4,13], [[5,6,7,-4],7,21], [[8,9],0,17], [[2,3,5],0,10],
-    [[1,2,3,4,5,6,7],14,57], [[6,7,8,9,10,11,12],31,109],
-    [[2,0,"chance",1],1,4], [[4,3,5,"half",-2],2,6], [[2,3,4,6],0,15],
+    [[1,2,3,4,5,6,7],14,72], [[6,7,8,9,10,11,12],31,124],
+    [[2,0,"chance",1],1,4], [[4,3,5,"half",-2],2,7], [[2,3,4,6],0,15],
     [[1,2,3,-10],0,0], [[2,3,4,4],0,13],
   ];
   for (const [faces, bonus, points] of examples) {
@@ -105,18 +219,19 @@ test("Card7 : première pioche manuelle et arrêt forcé", () => {
   act(game, "stop");
   act(game, "stop");
   assert.ok(nextRound(game, 0, random));
-  assert.equal(game.first, 1);
+  assert.equal(game.first, 0);
+  assert.deepEqual(game.players.map(p => p.id), ["1","2","0"]);
   game.stock.push(take(game.stock, 9), take(game.stock, 7), take(game.stock, "last"));
   assert.ok(game.players.every(p => !p.cards.length));
   assert.equal(play(game, { version: game.version, playerId: "1", action: "stop" }, 1, random), false);
   act(game, "draw");
-  act(game, 2);
+  act(game, 0);
   assert.equal(game.decision?.forced, true);
   assert.equal(game.decision?.seat, 2);
   act(game, "timeout");
   assert.equal(game.players[2].status, "stopped");
   assert.equal(game.players[2].cards.length, 1);
-  assert.equal(game.decision?.seat, 0);
+  assert.equal(game.decision?.seat, 1);
   conserved(game);
 });
 
@@ -238,7 +353,7 @@ test("Card7 : cible aléatoire, refus des commandes périmées, Stop automatique
 test("Card7 : sept numéros pendant ×4, victoire partagée et fin immédiate", () => {
   const game = setup([[12], [0, 1, 2, 3, 4, 5]], ["four", "last", 6, 8]);
   game.players[0].total = 188;
-  game.players[1].total = 154; // 21 + 10 pour la suite + 15 pour le 7 d’or.
+  game.players[1].total = 139; // 21 + 10 pour la suite + 30 pour le 7 d’or.
   act(game, "draw");
   act(game, 1);
   act(game, "draw");
@@ -275,7 +390,7 @@ test("Card7 : paquet neuf et défausse vide à chaque manche", () => {
   act(game, "stop");
   assert.equal(game.discard.length, 1);
   assert.ok(nextRound(game, 0, random));
-  assert.equal(game.decision?.seat, 1);
+  assert.equal(game.decision?.seat, 0);
   assert.equal(game.settings.goal, 200);
   assert.equal(game.stock.length, deckSize);
   assert.equal(game.stock.filter(c => c.kind === "erase").length, 3);
@@ -527,8 +642,8 @@ test("Card7 : après un départ, zéro pour la manche et arrivée au tour suivan
   act(game, "stop");
   assert.equal(game.history[0][1].points, 0);
   assert.ok(nextRound(game, 0, random, ["3"]));
-  assert.deepEqual(game.players.map(p => p.id), ["0","2","3"]);
-  assert.equal(game.players[2].total, 0);
+  assert.deepEqual(game.players.map(p => p.id).sort(), ["0","2","3"]);
+  assert.equal(game.players.find(p=>p.id === "3")?.total, 0);
   conserved(game);
 });
 
@@ -548,7 +663,7 @@ test("Card7 diffuse les effets imbriqués dans l’ordre sans confondre protecti
   const win = setup([[1,2,3,4,5,6],[9,10,11]], [7]);
   act(win,"draw");
   assert.deepEqual(win.motion?.moves.map(m => m.kind), ["draw","seven","straight"]);
-  assert.deepEqual(win.history[0].map(r => r.points),[57,30]);
+  assert.deepEqual(win.history[0].map(r => r.points),[72,30]);
   assert.equal(win.history[0][0].bonus, true);
 });
 

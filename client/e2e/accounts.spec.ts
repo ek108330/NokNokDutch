@@ -3068,6 +3068,65 @@ test("le mode hors ligne masque la session et synchronise la partie contre un bo
   }
 });
 
+test("Card7 retrouve Renaldo et Kevin à six après une coupure et passe la main à 30 secondes", async ({ browser, baseURL }, info) => {
+  test.setTimeout(110_000);
+  const options = { baseURL, viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, hasTouch: true };
+  const kevin = await browser.newContext(options);
+  const renaldo = await browser.newContext(options);
+  try {
+    let host = await kevin.newPage();
+    let guest = await renaldo.newPage();
+    await signIn(host, "KevinRetour", true);
+    await signIn(guest, "RenaldoRetour", true);
+    await host.getByRole("button", { name: "Jeux", exact: true }).click();
+    await host.getByRole("button", { name: "Card7", exact: true }).click();
+    await host.getByRole("button", { name: "Créer un Hub" }).click();
+    await guest.locator(".hub-item").filter({hasText:"KevinRetour"}).getByRole("button",{name:"Rejoindre"}).click();
+    await expect(host.locator(".lobby-players li")).toHaveCount(2);
+    for (let i=0; i<4; i++) await host.getByRole("button",{name:"Ajouter un bot"}).click();
+    await game(host).click();
+    const seats = (p: Page) => p.locator(".c7-seat").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-player")));
+    const me = (p: Page) => p.locator('.c7-seat[data-seat="0"]');
+    await expect(host.locator(".c7-seat")).toHaveCount(6);
+    await expect(guest.locator(".c7-seat")).toHaveCount(6);
+    const ids = await seats(host);
+    expect(await seats(guest)).toEqual(ids);
+    const original = [await me(host).getAttribute("data-player"), await me(guest).getAttribute("data-player")];
+    await guest.close();
+    await host.getByRole("button", {name:"Mettre la partie en pause"}).click();
+    await expect(host.getByRole("button", {name:"Reprendre la partie"})).toBeEnabled();
+    const rejoin = async (p: Page, id: string | null) => {
+      await p.goto("/");
+      const resume = p.locator(".hub-item").getByRole("button", {name:"Reprendre", exact:true});
+      await expect(resume).toBeEnabled();
+      await p.screenshot({path:info.outputPath("complet-" + id + ".png"),scale:"css"});
+      await resume.click();
+      await expect(p.locator(".c7-seat")).toHaveCount(6);
+      expect(await seats(p)).toEqual(ids);
+      expect(await me(p).getAttribute("data-player")).toBe(id);
+    };
+    guest = await renaldo.newPage();
+    await rejoin(guest, original[1]);
+    const resume = guest.getByRole("button", {name:"Reprendre la partie"});
+    await expect(resume).toHaveCount(0);
+    await expect(resume).toBeEnabled({timeout:32_000});
+    await resume.click();
+    await expect(host.locator(".table-pause-overlay")).toHaveCount(0);
+    await host.close();
+    await expect(guest.locator(".table-pause-overlay")).toBeVisible();
+    await guest.screenshot({path:info.outputPath("attente.png"),scale:"css"});
+    await expect(guest.getByRole("button", {name:"Mettre la partie en pause"})).toBeEnabled({timeout:36_000});
+    host = await kevin.newPage();
+    await rejoin(host, original[0]);
+    await expect(host.locator(".pause-trigger")).toHaveCount(0);
+    await expect(guest.locator(".pause-trigger")).toBeEnabled();
+    await guest.screenshot({path:info.outputPath("renaldo.png"),scale:"css"});
+  } finally {
+    await kevin.close();
+    await renaldo.close();
+  }
+});
+
 test("Card7 conserve une manche classée après changement de jeu et départ", async ({ page }, info) => {
   test.setTimeout(65000);
   await page.setViewportSize({ width: 360, height: 780 });
@@ -3088,7 +3147,7 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   const result = page.locator(".round-results");
   for (let i=0; i<120 && !await result.isVisible(); i++) {
-    const choice = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
+    const choice = page.locator(".c7-swap-row:has([aria-pressed=true]) ~ .c7-swap-row button:enabled, .c7-swap:not(:has([aria-pressed=true])) button:enabled, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
     if (await choice.isVisible()) await choice.click();
     await page.waitForTimeout(200);
   }
@@ -3219,7 +3278,7 @@ test("Card7 synchronise une manche hors ligne une seule fois après reconnexion"
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   await page.context().setOffline(true);
   for (let i=0; i<100 && !await page.locator(".round-results").isVisible(); i++) {
-    const action = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
+    const action = page.locator(".c7-swap-row:has([aria-pressed=true]) ~ .c7-swap-row button:enabled, .c7-swap:not(:has([aria-pressed=true])) button:enabled, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
     if (await action.isVisible()) await action.click();
     await page.waitForTimeout(200);
   }

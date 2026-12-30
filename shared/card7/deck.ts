@@ -1,7 +1,7 @@
 export type Card = { id: number } & (
   | { kind: "number"; value: number }
   | { kind: "minus"; value: number }
-  | { kind: "half" | "last" | "four" | "chance" | "erase" }
+  | { kind: "half" | "last" | "four" | "chance" | "swap" | "erase" }
 );
 
 export function deck(): Card[] {
@@ -13,7 +13,7 @@ export function deck(): Card[] {
   }
   for (const value of [2, 4, 6, 8, 10]) cards.push({ id: cards.length, kind: "minus", value });
   cards.push({ id: cards.length, kind: "half" });
-  for (const kind of ["last", "four", "chance", "erase"] as const) {
+  for (const kind of ["last", "four", "chance", "swap", "erase"] as const) {
     for (let copy = 0; copy < 3; copy++) cards.push({ id: cards.length, kind });
   }
   return cards;
@@ -21,7 +21,7 @@ export function deck(): Card[] {
 
 export const deckSize = deck().length;
 
-export function shuffle(cards: Card[], random: () => number) {
+export function shuffle<T>(cards: T[], random: () => number) {
   for (let i = cards.length - 1; i > 0; i--) {
     const index = Math.floor(random() * (i + 1));
     [cards[i], cards[index]] = [cards[index], cards[i]];
@@ -30,12 +30,13 @@ export function shuffle(cards: Card[], random: () => number) {
 }
 
 // 6 through 12, plus half their sum rounded down, then the 7 d'or.
-export const maxRoundPoints = 109;
+export const maxRoundPoints = 124;
 
-export function score(cards: Card[], eliminated = false, secured = true) {
+export function score(cards: Card[], eliminated = false, secured = true, hadChance = false) {
   let sum = 0;
   let penalty = 0;
   let count = 0;
+  let halves = 0;
   const numbers = new Set<number>();
   for (const card of cards) {
     if (card.kind === "number") {
@@ -44,10 +45,13 @@ export function score(cards: Card[], eliminated = false, secured = true) {
       numbers.add(card.value);
     }
     if (card.kind === "minus") penalty += card.value;
+    if (card.kind === "half") halves++;
+    if (card.kind === "chance") hadChance = true;
   }
-  const subtotal = cards.some(card => card.kind === "half") ? Math.floor(sum / 2) : sum;
-  const bonus = !eliminated && numbers.size === 7 ? 15 : 0;
-  const net = eliminated ? 0 : Math.max(0, subtotal - penalty);
+  let subtotal = sum - penalty;
+  for (let i = 0; i < halves; i++) subtotal = Math.floor(subtotal / 2);
+  const bonus = !eliminated && numbers.size === 7 ? (hadChance ? 15 : 30) : 0;
+  const net = eliminated ? 0 : Math.max(0, subtotal);
   const straight = !eliminated && (secured || bonus > 0) && count >= 3 && numbers.size === count &&
     Math.max(...numbers) - Math.min(...numbers) === count - 1;
   const straightBonus = straight ? Math.floor(net / 2) : 0;
