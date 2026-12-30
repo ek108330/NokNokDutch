@@ -78,6 +78,8 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
     if (game.phase === "results") entry.nextAt ??= now + 30000;
     else delete entry.nextAt;
     hub.card7 = { ...project(game, entry.nextAt), proposals: entry.proposals, saving: !!entry.pending };
+    if (entry.selection?.version === game.version) hub.card7.swapSelection = entry.selection.id;
+    else delete entry.selection;
     if (game.phase !== "playing" && hub.players.some(p => p.waitingForBot)) void replaceBots(hub);
     hub.gameFinished = game.phase === "finished" || game.phase === "abandoned";
     if (game.phase === "playing") delete hub.resultsRound;
@@ -114,6 +116,17 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
         entry.game.version !== request.version || hub.hostPause || hub.manualPause ||
         (request.choice === "next" && !player.isHost && !(Date.now() >= entry.nextAt))) return;
     const choice = request.choice;
+    if (choice?.swapSelection !== undefined) {
+      // Share the highlight without advancing play or restarting the decision timer.
+      const { decision, players, version } = entry.game;
+      const id = choice.swapSelection;
+      if (decision?.targetCard?.kind !== "swap" || Date.now() >= decision.deadline ||
+          players[decision.seat].id !== player.id || (entry.selection?.id ?? null) === id ||
+          (id !== null && !players[decision.seat].cards.some(c => c.kind === "number" && c.id === id))) return;
+      entry.selection = id === null ? undefined : { version, id };
+      broadcast();
+      return;
+    }
     const motion = entry.game.motion;
     if (motion && Date.now() < motion.at + sevenMs && motion.moves.some(move => move.kind === "seven")) return;
     if (goals.includes(choice?.goal)) {

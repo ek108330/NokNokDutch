@@ -71,12 +71,6 @@ export function animateDeal(table: HTMLElement, deadline: number) {
 
 export function flyCard(from: DOMRect, to: DOMRect, kind: Flight, face?: Element | null) {
   if (reducedMotion()) return;
-  const x = to.x + (to.width - from.width) / 2 - from.x;
-  const y = to.y + (to.height - from.height) / 2 - from.y;
-  const distance = Math.max(1, Math.hypot(x, y));
-  const arc = kind === "swap" ? 27 : 11;
-  const rotation = kind === "swap" ? 12 : 7;
-  const scale = to.width / from.width;
   const card = document.createElement("div");
   card.className = `playing-card ${face ? "face-up" : "face-down"} flying-card`;
   card.dataset.cardAnimation = kind;
@@ -91,14 +85,31 @@ export function flyCard(from: DOMRect, to: DOMRect, kind: Flight, face?: Element
     card.append(back);
   }
   placeAt(card, from);
+  const animation = animateCardFlight(card, from, to, kind);
+  void animation.finished.then(() => card.remove(), () => card.remove());
+}
+
+export function animateCardFlight(card: Element, from: DOMRect, to: DOMRect, kind: Flight) {
+  const x = to.x + (to.width - from.width) / 2 - from.x;
+  const y = to.y + (to.height - from.height) / 2 - from.y;
+  const distance = Math.max(1, Math.hypot(x, y));
+  const arc = kind === "swap" ? 27 : 11;
+  const rotation = kind === "swap" ? 12 : 7;
+  const scale = to.width / from.width;
   const arrival = `translate(${x}px, ${y}px) scale(${scale})`;
-  const animation = card.animate([
+  return card.animate([
     { transform: "translate(0, 0) scale(1)", opacity: 1 },
     { transform: `translate(${x / 2 - y / distance * arc}px, ${y / 2 + x / distance * arc}px) rotate(${rotation}deg)`, opacity: 1, offset: 0.48 },
     { transform: arrival, opacity: 1, offset: arrivalOffset },
     { transform: arrival, opacity: 0 },
   ], { duration: flightDuration[kind], easing: flightEasing, fill: "forwards" });
-  void animation.finished.then(() => card.remove(), () => card.remove());
+}
+
+export function highlightArrival(card: Element, kind: Flight) {
+  const highlight = "0 0 0 2px #f3de9a";
+  const opacity = reducedMotion() ? 1 : 0.45;
+  return card.animate([{ boxShadow: highlight, opacity }, { boxShadow: highlight, opacity, offset: 0.75 },
+    { boxShadow: "0 0 0 0 transparent", opacity: 1 }], { duration: flightDuration[kind] });
 }
 
 export function flyToDiscard(from: DOMRect, target: Element, kind: DiscardFlight, face?: Element | null,
@@ -154,10 +165,5 @@ export function animatePublicMove(table: HTMLElement, move: PublicCardMove) {
   if (move.kind === "swap") flyCard(toBox, fromBox, "swap");
 
   const cards = move.kind === "swap" ? [from, to] : [to];
-  for (const card of cards) {
-    const highlight = "0 0 0 2px #f3de9a";
-    const opacity = reducedMotion() ? 1 : 0.45;
-    card.animate([{ boxShadow: highlight, opacity }, { boxShadow: highlight, opacity, offset: 0.75 },
-      { boxShadow: "0 0 0 0 transparent", opacity: 1 }], { duration: flightDuration[move.kind] });
-  }
+  for (const card of cards) highlightArrival(card, move.kind);
 }

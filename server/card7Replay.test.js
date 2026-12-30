@@ -17,6 +17,40 @@ function chooseTurn(hub) {
   return options.length ? { targetId: options[0] } : !decision.forced && actor.drawn ? "stop" : "draw";
 }
 
+test("Card7 : le choix du premier numéro de Swap est partagé sans prolonger le tour", t => {
+  t.mock.timers.enable({ apis:["Date","setTimeout"], now:1000 });
+  const players = ["A","B"].map(id => ({ id, connected:true }));
+  const hub = { id:"swap", players, gameNumber:1, seconds:15 };
+  const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
+  tables.begin(hub);
+  const { decision, version, players: seats } = hub.card7;
+  const actor = seats[decision.seat];
+  const other = seats.find(p => p !== actor);
+  actor.cards.push({ id:0, kind:"number", value:0 }, { id:1, kind:"half" });
+  other.cards.push({ id:2, kind:"number", value:12 });
+  decision.targetCard = { id:3, kind:"swap" };
+  tables.refresh(hub);
+  const select = (player, id) => tables.action({ hub, player },
+    { hubId:hub.id, gameNumber:1, version, choice:{ swapSelection:id } });
+  t.mock.timers.tick(10000);
+  select(other, 0);
+  select(actor, 1);
+  select(actor, 2);
+  assert.equal(hub.card7.swapSelection, undefined);
+  select(actor, 0);
+  assert.equal(hub.card7.swapSelection, 0);
+  select(actor, null);
+  assert.equal(hub.card7.swapSelection, undefined);
+  select(actor, 0);
+  assert.equal(hub.card7.version, version);
+  assert.equal(hub.card7.decision.deadline, 16000);
+  t.mock.timers.tick(5000);
+  assert.equal(hub.card7.swapSelection, undefined);
+  assert.equal(hub.card7.motion.moves.filter(m => m.kind === "swap").length, 2);
+  assert.equal(hub.card7.version, version + 1);
+  tables.drop(hub);
+});
+
 test("Card7 : un joueur absent passe automatiquement à son délai et conserve sa place à la manche suivante", t => {
   t.mock.timers.enable({ apis:["Date","setTimeout"], now:1000 });
   const players = ["Kevin","Renaldo"].map(id => ({ id, connected:true }));

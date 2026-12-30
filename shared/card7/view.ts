@@ -27,8 +27,8 @@ export function project(game: Game, nextAt?: number) {
     results: game.phase === "playing" ? undefined : game.history.at(-1),
   };
 }
-export type Card7View = ReturnType<typeof project>;
-export type Choice = "draw" | "stop" | "next" | "replay" | Swap | { targetId: string; cardId?: number } | { seconds: typeof durations[number] } | { goal: typeof goals[number] } | { replay: typeof goals[number] };
+export type Card7View = ReturnType<typeof project> & { swapSelection?: number };
+export type Choice = "draw" | "stop" | "next" | "replay" | Swap | { swapSelection: number | null } | { targetId: string; cardId?: number } | { seconds: typeof durations[number] } | { goal: typeof goals[number] } | { replay: typeof goals[number] };
 
 export function advanceRound(game: Game, hub: Hub, now: number) {
   if (game.phase !== "results" || hub.players.length < 2) return false;

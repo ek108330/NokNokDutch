@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { expectScreenFits, guestIdentity, openSettings, resolveTableDeparture } from "./tableFlow";
 import { heardTone, observeAudio } from "./audioFlow";
 
-const choices = ".c7-swap-row:has([aria-pressed=true]) ~ .c7-swap-row button:enabled, .c7-swap:not(:has([aria-pressed=true])) button:enabled, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled";
+const choices = ".c7-hand:not(:has([aria-pressed=true])) button, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled";
 
 test("Card7 conserve le lobby et synchronise la table à six", async ({ browser, baseURL }, info) => {
   test.setTimeout(90000);
@@ -291,17 +291,40 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
       await page.reload();
       if (draw === -1) {
         await click("Piocher");
-        await click("Donner 1");
-        const receive = page.getByRole("button", { name: /Prendre 12 à/ });
+        const prompt = page.locator(".c7-effect[data-swap]");
+        const own = page.locator('.c7-seat[data-seat="0"] .c7-hand');
+        const other = page.locator('.c7-seat[data-seat="3"] .c7-hand');
+        const give = own.getByRole("button", { name: "Donner 2", exact: true });
+        const receive = other.getByRole("button", { name: /Prendre 12 à/ });
+        await expect(prompt).toContainText("Choisis un de tes numéros");
+        await expect(other.locator("button")).toHaveCount(0);
+        await own.getByRole("button", { name: "Donner 1" }).tap();
+        await give.tap();
+        await expect(own.locator("[data-exchange-selected]")).toHaveText("2");
+        await give.tap();
+        await expect(receive).toHaveCount(0);
+        await give.tap();
+        await expect(prompt).toContainText("Choisis un numéro adverse");
         for (const [width, height] of [[360,640], [360,800], [800,360], [360,780]]) {
           await page.setViewportSize({ width, height });
           await expect(receive).toBeInViewport({ ratio: 1 });
+          await expect(give).toBeInViewport({ ratio: 1 });
           await page.screenshot({path: info.outputPath("swap-" + height + ".png"), scale: "css"});
         }
-        await receive.click();
-        await expect(page.locator('[data-move="swap"] .c7-flight')).toHaveCount(2);
-        await expect(page.locator('.c7-seat[data-seat="0"] .c7-hand [data-card="12"]')).toHaveCount(1);
-        await expect(page.locator('.c7-seat[data-seat="3"] .c7-hand [data-card="1"]')).toHaveCount(1);
+        await receive.tap();
+        await expect(page.locator(".c7-hand [data-exchange-selected]")).toHaveCount(2);
+        const flights = page.locator('.c7-flight[data-card-animation="swap"]');
+        await expect(flights).toHaveCount(2);
+        const paths = await flights.evaluateAll(nodes => nodes.map(node => {
+          const effect = node.getAnimations()[0].effect as KeyframeEffect;
+          const end = new DOMMatrix(String(effect.getKeyframes().at(-1)?.transform));
+          return [end.e, end.f];
+        }));
+        expect(paths[0][0]).toBeGreaterThan(0);
+        expect(paths[0][1]).toBeLessThan(0);
+        expect(paths[1]).toEqual(paths[0].map(distance => -distance));
+        await expect(own.locator('[data-card="12"]')).toHaveCount(1);
+        await expect(other.locator('[data-card="2"]')).toHaveCount(1);
         continue;
       }
       if (draw === 3) {
@@ -491,7 +514,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
             clearInterval(timer);
             return;
           }
-          const target = table.querySelector<HTMLButtonElement>(".c7-swap-row:has([aria-pressed=true]) ~ .c7-swap-row button:enabled, .c7-swap:not(:has([aria-pressed=true])) button:enabled, .c7-seat:enabled, .c7-erase > div button");
+          const target = table.querySelector<HTMLButtonElement>(".c7-hand:not(:has([aria-pressed=true])) button, .c7-seat:enabled, .c7-erase > div button");
           const next = table.querySelector<HTMLButtonElement>(".round-results .result-primary");
           const stop = table.querySelectorAll('.c7-seat[data-seat="0"] .c7-hand .c7-card').length >= 3;
           const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions .c7-draw");

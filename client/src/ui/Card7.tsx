@@ -11,7 +11,8 @@ import { durations, goals } from "../../../shared/card7/view";
 import { card7Round } from "../../../shared/card7/session";
 import type { PlayGameSound } from "./useGameAudio";
 import { Card7Motion } from "./Card7Motion";
-import { useCard7Motion } from "./useCard7Motion";
+import { useCard7Motion, useSwapPreview } from "./useCard7Motion";
+import { useTapAction } from "./useTapAction";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowLeftRight, Crown, Eraser, FlagTriangleRight, Heart, Shield } from "lucide-react";
 import type { Hub, HubOption } from "../../../shared/hubTypes";
@@ -33,9 +34,27 @@ function Face({ card, elimination }: { card?: Card; elimination?: boolean }) {
   </span>;
 }
 
-function HandCards({ player }: { player: Card7View["players"][number] }) {
+type SwapSelection = {
+  opponent?: string;
+  selected: (id: number) => boolean;
+  choose?: (id: number) => void;
+};
+
+function SwapNumber({ card, selection }: { card: Extract<Card, { kind: "number" }>; selection: SwapSelection }) {
+  const { choose, selected, opponent } = selection;
+  const tap = useTapAction(choose && (() => choose(card.id)));
+  const marked = selected(card.id);
+  const attrs = { className: "c7-card", "data-kind": card.kind, "data-card": card.id,
+    "data-exchange-selected": marked || undefined };
+  if (!choose) return <span {...attrs} role="img" aria-label={String(card.value)}>{card.value}</span>;
+  return <button type="button" {...attrs} {...tap} aria-pressed={marked}
+    aria-label={opponent ? "Prendre " + card.value + " à " + opponent : "Donner " + card.value}>{card.value}</button>;
+}
+
+function HandCards({ player, selection }: { player: Card7View["players"][number]; selection?: SwapSelection }) {
   return <>
-    {player.cards.map(card => <Face key={card.id} card={card} />)}
+    {player.cards.map(card => selection && card.kind === "number"
+      ? <SwapNumber key={card.id} card={card} selection={selection} /> : <Face key={card.id} card={card} />)}
     {player.eliminationCard && <Face card={player.eliminationCard} elimination />}
   </>;
 }
@@ -64,33 +83,14 @@ function explanation(card: Card) {
   }
 }
 
-function SwapPicker({ view, name, send, online }: {
-  view: Card7View; name: (id: string) => string; send: (choice: Choice) => void; online: boolean;
-}) {
-  const [give, setGive] = useState<number>();
-  const actor = view.players[view.decision!.seat];
-  return <section className="c7-swap" aria-label="Swap">
-    <header><ArrowLeftRight /><strong>Swap</strong><Timer deadline={view.decision!.deadline} online={online} /></header>
-    <p aria-live="polite">{give === undefined ? "Choisis le numéro à donner" : "Choisis le numéro à recevoir"}</p>
-    {[actor, ...view.players.filter(p => view.options.includes(p.id))].map(p =>
-      <div key={p.id} className="c7-swap-row">
-        <b>{p === actor ? "Ta main" : name(p.id)}</b>
-        <div>{p.cards.map(c => c.kind === "number" && <button key={c.id} type="button"
-          aria-label={p === actor ? "Donner " + c.value : "Prendre " + c.value + " à " + name(p.id)}
-          aria-pressed={p === actor ? give === c.id : undefined} disabled={p !== actor && give === undefined}
-          onClick={() => p === actor ? setGive(c.id) : send({ targetId: p.id, give: give!, take: c.id })}>
-          <Face card={c} /></button>)}</div>
-      </div>)}
-  </section>;
-}
-
-export function Card7Table({ playSound, hub, view, playerId = "", settings, send, online = true, quit,
+export function Card7Table({ playSound, hub, view: current, playerId = "", settings, send, online = true, quit,
   connected = true, peers, onTogglePause, onToggleOption, friendDirectory }: {
   peers?: ReturnType<typeof useHubPeers>; connected?: boolean;
   onTogglePause?: () => void; onToggleOption: (option: HubOption) => void; friendDirectory?: FriendDirectory;
   playSound: PlayGameSound; hub: Hub; view: Card7View; playerId?: string; settings: ReactNode;
   send: (choice: Choice) => void; online?: boolean; quit: () => void;
 }) {
+  const { view, pair } = useSwapPreview(current);
   const { players, decision, options, phase } = view;
   const sequence = hub.gameNumber + "-" + view.version;
   const motion = useCard7Motion(sequence, view.motion);
@@ -104,7 +104,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const at = view.motion?.at;
   const actor = decision && players[decision.seat];
   const paused = !!hub.hostPause || !!hub.manualPause || !connected;
-  const mine = !!actor && actor.id === playerId && !paused;
+  const mine = !!actor && actor.id === playerId && !paused && !pair;
   const indexOfSelf = players.findIndex(player => player.id === playerId);
   // The settings menu can be opened during a final animation, before RoundResults mounts.
   const personal = phase !== "abandoned" && view.results?.find(row => row.id === playerId && row.status !== "left");
@@ -117,6 +117,23 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const name = (id: string) => member(id)?.pseudo ?? "Parti";
   const host = playerId === hub.hostId;
   const pending = decision?.targetCard;
+  const swapping = pending?.kind === "swap";
+  const [selection, setSelection] = useState<{ sequence: string; give?: number }>();
+  const give = selection?.sequence === sequence ? selection.give : view.swapSelection;
+  function swapSelection(id: string): SwapSelection | undefined {
+    const own = id === actor?.id;
+    if (!swapping || (!own && !options.includes(id))) return;
+    return {
+      opponent: own ? undefined : name(id),
+      selected: card => pair ? pair.some(m => m.card.id === card) : give === card,
+      choose: !mine ? undefined : own ? card => {
+        const next = give === card ? undefined : card;
+        setSelection({ sequence, give: next });
+        if (next !== undefined) playSound("select");
+        if (online) send({ swapSelection: next ?? null });
+      } : give === undefined ? undefined : take => send({ targetId: id, give, take }),
+    };
+  }
   const [picked, setPicked] = useState<{ sequence: string; id: string }>();
   const erasing = mine && pending?.kind === "erase";
   const eraseTarget = erasing && (decision.selfOnly ? actor :
@@ -127,6 +144,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
     const age = (online ? serverNow() : Date.now()) - at;
     if (sounded.current === sequence || age >= panelMs || !view.motion) return;
     sounded.current = sequence;
+    if (view.motion.moves.some(move => move.kind === "swap")) playSound("swap");
     for (const { kind, card } of view.motion.moves) {
       if (kind === "assign") playSound(card.kind === "minus" || card.kind === "half" ? "card7-malus" : "card7-action");
       else if (kind === "save" || kind === "erase") playSound("card7-action");
@@ -138,6 +156,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   }, [at, online, sequence, playSound, view.motion]);
   const effects = new Set(moves.filter(showsPanel).map(move => {
     if (move.kind === "out" || move.kind === "seven" || move.kind === "straight") return;
+    if (move.card.kind === "swap" && moves.some(m => m.kind === "swap")) return;
     if (move.kind === "save") return name(move.player) + " · Seconde chance utilisée";
     if (move.kind === "erase" && move.card.kind === "number") return name(move.player) + " · " + move.card.value + " effacé";
     if (move.card.kind === "erase" && moves.some(m => m.kind === "discard" && m.card.id === move.card.id)) {
@@ -147,6 +166,11 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
     return queued ? (move.card.kind === "erase" ? "Effacement" : move.card.kind === "four" ? "Quatre à la suite" : move.card.kind === "swap" ? "Swap" : "Dernière") + " · En attente" : explanation(move.card);
   }));
   effects.delete(undefined);
+  if (swapping) {
+    effects.clear();
+    effects.add(pair ? "Swap · Échange en cours" : !mine ? "Swap · " + name(actor!.id) + " choisit" :
+      give === undefined ? "Swap · Choisis un de tes numéros" : "Swap · Choisis un numéro adverse");
+  }
   const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" :
     erasing && !eraseTarget ? "Effacement · Choisis un joueur" :
     pending && pending.kind !== "swap" && mine && !eraseTarget ? "Choisis une cible" : "";
@@ -223,13 +247,15 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           const queued = activeEffects.flatMap(e => e.deferred);
           const count = queued.length + player.cards.length + Number(!!player.eliminationCard);
           const eliminated = player.status === "out" || player.status === "left";
-          return <button key={player.id} type="button" className="c7-seat" data-player={player.id} data-seat={position}
+          const Seat = swapping ? "div" : "button";
+          return <Seat key={player.id} className="c7-seat" data-player={player.id} data-seat={position}
             data-state={player.status} data-active={actor === player || undefined}
             aria-label={target ? "Cibler " + name(player.id) : undefined}
-            disabled={!target} onClick={() => erasing ? setPicked({ sequence, id: player.id }) : send({ targetId: player.id })}>
+            {...(!swapping && { type: "button" as const, disabled: !target,
+              onClick: () => erasing ? setPicked({ sequence, id: player.id }) : send({ targetId: player.id }) })}>
             {enabled && emoji && <span className="table-emoji" role="status" key={emoji.until}
               aria-label={name(player.id) + " · " + emojis[emoji.emoji].label}>{emojis[emoji.emoji].symbol}</span>}
-            {actor === player && decision && !paused && !eraseTarget && !(mine && pending?.kind === "swap") &&
+            {actor === player && decision && !paused && !eraseTarget && !pair &&
               <Timer key={decision.deadline} deadline={decision.deadline} online={online} />}
             <span className="c7-effect-cards">
               {activeEffects.filter(e => e.remaining > 0).map(e =>
@@ -247,19 +273,19 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
                 <span className="c7-stamp" role="status" style={{ animationDuration: panelMs + "ms" }}>ÉLIMINÉ</span>}
             </span>
             <span className="c7-hand" data-count={count} data-full={count > 7 || undefined}>
-              <HandCards player={player} />
+              <HandCards player={player} selection={swapSelection(player.id)} />
               {queued.map(card => <span className="c7-queued" key={card.id} aria-label="Action en attente"><Face card={card} /></span>)}
               {straights.has(player.id) && champion !== player && <span className="c7-straight" role="status">Suite +50 %</span>}
             </span>
             <span className="c7-points">{eliminated ? player.status === "left" ? "Parti" : "0 pt" :
               (player.status === "stopped" ? "✓ Stop · " : "") + "+" + score(player.cards, false, player.status === "stopped", player.hadChance || player.stats.chances > 0).points + " pts"}</span>
-          </button>;
+          </Seat>;
         })}
         <div className="c7-piles">
           <div>Pioche<Face /><b>{view.count}</b></div>
           <div>Défausse{view.discard ?
             <Face card={view.discard} /> : <span className="c7-card c7-empty" />}</div>
-          {!champion && effects.size > 0 && <aside className="c7-effect" role="status">
+          {!champion && effects.size > 0 && <aside className="c7-effect" role="status" data-swap={swapping || undefined}>
             {Array.from(effects, text => <div key={text}>{text}</div>)}
           </aside>}
         </div>
@@ -270,8 +296,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           </> : status && <span role="status">{status}</span>}
         </div>
       </div>
-      <Card7Motion {...motion} online={online} face={card => <Face card={card} />} />
-      {mine && pending?.kind === "swap" && <SwapPicker key={sequence} view={view} name={name} send={send} online={online} />}
+      <Card7Motion {...motion} previewAt={pair && current.motion?.at} online={online} face={card => <Face card={card} />} />
       {eraseTarget && <section className="c7-erase" aria-label="Effacement">
         <header><Face card={pending} /><strong>Effacement</strong><Timer deadline={decision.deadline} online={online} /></header>
         <p>{decision.selfOnly ? "Après ×4, efface un de tes numéros" :
