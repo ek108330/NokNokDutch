@@ -18,12 +18,12 @@ type Player = {
 };
 export type Move = {
   source?: string;
-  kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "save" | "out" | "seven" | "straight";
+  kind: "deal" | "draw" | "reveal" | "assign" | "discard" | "erase" | "save" | "out" | "seven" | "straight";
   player: string;
   card: Card;
 };
 type Task = { seat: number; action: "draw" | "stop" | "survived"; forced?: boolean; initial?: boolean; deferred?: Card[]; effect?: { player: string; card: Card; source?: number } };
-type Decision = { seat: number; deadline: number; forced?: boolean; targetCard?: Card };
+type Decision = { seat: number; deadline: number; forced?: boolean; selfOnly?: boolean; targetCard?: Card };
 type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonus: boolean; id: string; status: Player["status"]; points: number; total: number;
   straight?: boolean; lost?: number; attacks?: string[]; elapsed?: number };
 export const goals = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] as const;
@@ -49,7 +49,7 @@ export type Game = {
 };
 type Command = { version: number; playerId: string } & (
   | { action: "draw" | "stop" | "timeout" }
-  | { action: "target"; targetId: string }
+  | { action: "target"; targetId: string; cardId?: number }
 );
 
 function deal(game: Game, now: number, random: () => number) {
@@ -72,14 +72,24 @@ export function start(ids: string[], now: number, random: () => number,
   return game;
 }
 
-function eligible(game: Game, seat: number, card: Card) {
+function eligible(game: Game, seat: number, card: Card, selfOnly = false) {
+  if (card.kind === "erase") {
+    return game.players.filter((p, i) => (!selfOnly || i === seat) && p.status === "active" && p.cards.some(c => c.kind === "number"));
+  }
   return game.players.filter((player, index) => player.status === "active" &&
     (card.kind !== "chance" || (index !== seat && !player.cards.some(item => item.kind === "chance"))));
 }
 
 export function targets(game: Game) {
   const decision = game.decision;
-  return decision?.targetCard ? eligible(game, decision.seat, decision.targetCard).map(player => player.id) : [];
+  return decision?.targetCard ? eligible(game, decision.seat, decision.targetCard, decision.selfOnly).map(player => player.id) : [];
+}
+
+export function erasures(game: Game) {
+  const d = game.decision;
+  if (d?.targetCard?.kind !== "erase") return [];
+  return eligible(game, d.seat, d.targetCard, d.selfOnly).flatMap(player =>
+    player.cards.filter(c => c.kind === "number").map(card => ({ player, card })));
 }
 
 export const panelMs = 2000;
@@ -87,8 +97,8 @@ export const sevenMs = 2400;
 export const staggerMs = 570;
 
 export function showsPanel(move: Move) {
-  return move.kind === "out" || move.kind === "seven" || move.kind === "straight" ||
-    (move.kind !== "discard" && ["chance", "last", "four"].includes(move.card.kind));
+  return move.kind === "erase" || move.kind === "out" || move.kind === "seven" || move.kind === "straight" ||
+    (move.kind !== "discard" && ["chance", "last", "four", "erase"].includes(move.card.kind));
 }
 
 export function botDelay(game: Game, now: number) {
@@ -192,16 +202,16 @@ function receive(game: Game, seat: number, card: Card, deadline: number, initial
       player.status = "out";
     }
   } else if (card.kind === "chance" && !chance) player.cards.push(card);
-  else if (series?.kind === "four" && (card.kind === "four" || card.kind === "last")) {
+  else if (series?.kind === "four" && (card.kind === "erase" || card.kind === "four" || card.kind === "last")) {
     const marker = game.stack.findLast(t => t.action === "survived" && t.effect?.card.id === series.id)!;
     (marker.deferred ??= []).push(card);
   } else resolveTarget(game, seat, card, deadline);
 }
 
-function resolveTarget(game: Game, seat: number, card: Card, deadline: number) {
+function resolveTarget(game: Game, seat: number, card: Card, deadline: number, selfOnly = false) {
   const player = game.players[seat];
-  if (card.kind !== "chance" && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
-  else if (eligible(game, seat, card).length) game.decision = { seat, deadline, targetCard: card };
+  if (!["chance", "erase"].includes(card.kind) && !game.players.some(p => p !== player && p.status === "active")) assign(game, card, seat, seat);
+  else if (eligible(game, seat, card, selfOnly).length) game.decision = { seat, deadline, targetCard: card, selfOnly };
   else {
     move(game, "discard", seat, card);
     game.discard.push(card);
@@ -235,7 +245,7 @@ function resolve(game: Game, now: number, random: () => number) {
       } else if (task.deferred?.length) {
         const card = task.deferred.shift()!;
         game.stack.push(task);
-        resolveTarget(game, task.seat, card, deadline);
+        resolveTarget(game, task.seat, card, deadline, card.kind === "erase");
       } else player.stats.survived++;
       continue;
     }
@@ -265,7 +275,20 @@ export function play(game: Game, command: Command, now: number, random: () => nu
       game.players[decision.seat].id !== command.playerId ||
       (command.action === "timeout") !== (now >= decision.deadline)) return false;
   const { targetCard, seat } = decision;
-  if (targetCard) {
+  if (targetCard?.kind === "erase") {
+    const choices = erasures(game);
+    const choice = command.action === "timeout" ? choices[Math.floor(random() * choices.length)] :
+      command.action === "target" && choices.find(c => c.player.id === command.targetId && c.card.id === command.cardId);
+    if (!choice) return false;
+    const { player, card } = choice;
+    const source = game.players[seat];
+    if (source !== player) (source.attacks ??= []).push(player.id);
+    player.cards.splice(player.cards.indexOf(card), 1);
+    game.discard.push(targetCard, card);
+    game.motion = { at: now, moves: [] };
+    move(game, "discard", seat, targetCard);
+    recordMove(game, { kind: "erase", source: source.id, player: player.id, card });
+  } else if (targetCard) {
     const options = targets(game);
     if (command.action !== "target" && command.action !== "timeout") return false;
     const id = command.action === "target" ? command.targetId : options[Math.floor(random() * options.length)];
@@ -312,7 +335,7 @@ export function leave(game: Game, id: string, now: number, random: () => number,
     }
     game.decision = null;
   }
-  if (!abandoned && game.decision?.targetCard && game.decision.targetCard.kind !== "chance" &&
+  if (!abandoned && game.decision?.targetCard && !["chance", "erase"].includes(game.decision.targetCard.kind) &&
       game.players.filter(p => p.status === "active").length === 1) {
     const { targetCard, seat } = game.decision;
     game.decision = null;

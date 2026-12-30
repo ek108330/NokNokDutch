@@ -273,6 +273,46 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 .c7-card[data-kind="chance"] { color: #007870; }
 .c7-card[data-kind="last"] { color: #ab4805; }
 .c7-card[data-kind="four"] { color: #561970; }
+.c7-card[data-kind="erase"] { background: linear-gradient(140deg, #2798ec, #07459d); color: white; }
+.c7-erase {
+  --size: 28px;
+  position: absolute;
+  z-index: 5;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(96%, 410px);
+  max-height: 94%;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #78caff;
+  border-radius: 16px;
+  background: #071d34;
+  color: #fff7e2;
+  box-shadow: 0 10px 40px #000b;
+}
+.c7-erase header { display: flex; align-items: center; gap: 9px; color: #8ad5ff; font-size: 20px; }
+.c7-erase .c7-clock { position: static; translate: none; margin-left: auto; }
+.c7-erase p { margin: 10px 0; overflow-wrap: anywhere; }
+.c7-erase b { color: var(--gold); }
+.c7-erase > div { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
+.c7-erase button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 4px 0;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: #153855;
+  color: #fff7e2;
+  font: bold 14px system-ui;
+}
+.c7-erase > div button { --size: clamp(32px, 10cqw, 44px); flex: 1 0 44px; max-width: 62px; }
+.c7-erase > button { width: 100%; margin-top: 10px; }
+.c7-erase button:is(:hover, :focus-visible) { background: #22558a; border-color: #78caff; }
+.c7-flight > svg { position: absolute; inset: 20% 10%; width: 80%; height: auto; color: white; fill: #1164ba; filter: drop-shadow(0 1px 3px #00326b); }
 .c7-empty { background: #ffffff0a; border: 1px dashed #ffe49a88; box-shadow: none; }
 .c7-piles {
   --size: min(13cqw, 7.8cqh, 72px);

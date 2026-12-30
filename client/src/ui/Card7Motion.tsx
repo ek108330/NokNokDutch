@@ -1,3 +1,4 @@
+import { Eraser } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { sevenMs, panelMs, showsPanel, staggerMs, type Move } from "../../../shared/card7/engine";
 import type { useCard7Motion } from "./useCard7Motion";
@@ -51,12 +52,29 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       if (kind === "discard" && table.querySelector('.c7-effect-card [data-card="' + card.id + '"]')) return;
       const hand = seat.querySelector(".c7-hand")!;
       const destination = hand.querySelector('[data-card="' + card.id + '"]');
-      const from = kind === "discard" ? hand : kind === "assign" ? seats.find(node => node.dataset.player === source) ?? hand : piles[0];
-      const to = kind === "discard" ? piles[1] : kind === "reveal" || kind === "assign" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? destination ?? hand : destination ?? hand;
+      const toDiscard = kind === "discard" || kind === "erase";
+      const from = toDiscard ? hand : kind === "assign" ? seats.find(node => node.dataset.player === source) ?? hand : piles[0];
+      const to = toDiscard ? piles[1] : kind === "reveal" || kind === "assign" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? destination ?? hand : destination ?? hand;
       const [x,y] = point(from);
       const [u,v] = point(to);
       const pose = (a: number,b: number,angle: number,scale: number) =>
         "translate3d(" + a + "px," + b + "px,0) translate(-50%,-50%) rotate(" + angle + "deg) scale(" + scale + ")";
+      if (kind === "erase") {
+        const lift = pose(x + (u - x) * .28, y + (v - y) * .28, -6, 1.18);
+        play(flying, [
+          { transform: pose(x,y,0,.8), opacity: 0 },
+          { transform: lift, opacity: 1, offset: .22 },
+          { transform: lift, opacity: 1, offset: .72 },
+          { transform: pose(u,v,12,.5), opacity: 0 },
+        ], delay, 1150);
+        play(flying.querySelector("svg")!, [
+          { transform: "translate(45%,-50%)", opacity: 0 },
+          { transform: "translate(-40%,-15%)", opacity: 1 },
+          { transform: "translate(45%,10%)", opacity: 1 },
+          { transform: "translate(-35%,45%)", opacity: 0 },
+        ], delay + 210, 650);
+        return;
+      }
       play(flying, [
         { opacity: 0, transform: pose(x,y,-14,.7) },
         { opacity: 1, offset: .13 },
@@ -72,7 +90,9 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
   return <div ref={layer} className="c7-batch">
     {moves.map((move, i) => {
       return <div key={i} data-move={move.kind}>
-        {!["out", "seven", "save", "straight"].includes(move.kind) && <span className="c7-flight" aria-hidden="true">{props.face(move.card)}</span>}
+        {!["out", "seven", "save", "straight"].includes(move.kind) && <span className="c7-flight" aria-hidden="true">
+          {props.face(move.card)}{move.kind === "erase" && <Eraser />}
+        </span>}
       </div>;
     })}
   </div>;

@@ -1,6 +1,6 @@
 import type { BotDifficulty } from "../hubTypes";
-import { score } from "./deck.ts";
-import { targets, type Game } from "./engine.ts";
+import { deckSize, score } from "./deck.ts";
+import { erasures, targets, type Game } from "./engine.ts";
 
 // Count only exposed cards. Never inspect a future draw.
 export function botChoice(game: Game, level: BotDifficulty, random = Math.random) {
@@ -10,6 +10,17 @@ export function botChoice(game: Game, level: BotDifficulty, random = Math.random
   const simple = level === "beginner" || level === "easy";
   const strategic = level === "expert";
   const advanced = strategic || level === "standard";
+  if (targetCard?.kind === "erase") {
+    // Compare the points each hand could secure, including a straight gained or broken.
+    const options = erasures(game).map(({ player, card }) => {
+      const before = score(player.cards).points;
+      const after = score(player.cards.filter(c => c !== card)).points;
+      const own = player === me;
+      return { player, card, gain: own ? after - before : before - after, value: own ? -card.value : card.value };
+    });
+    const best = options.sort((a, b) => b.gain - a.gain || b.value - a.value)[0];
+    return { targetId: best.player.id, cardId: best.card.id };
+  }
   if (targetCard) {
     const ids = targets(game).filter(id => id !== me.id);
     if (!ids.length) return { targetId: me.id };
@@ -32,7 +43,7 @@ export function botChoice(game: Game, level: BotDifficulty, random = Math.random
   const protectedHand = me.cards.some(card => card.kind === "chance");
   // A replenished stock contains every value again, including cards still in hands.
   let risks = numbers.reduce((sum, n) => sum + Math.max(1, n), 0);
-  let unknown = 94;
+  let unknown = deckSize;
   function countVisible(cards: typeof me.cards) {
     for (const card of cards) {
       if (card.id < (game.deckOffset ?? 0)) continue;

@@ -1,7 +1,7 @@
 export type Card = { id: number } & (
   | { kind: "number"; value: number }
   | { kind: "minus"; value: number }
-  | { kind: "half" | "last" | "four" | "chance" }
+  | { kind: "half" | "last" | "four" | "chance" | "erase" }
 );
 
 export function deck(): Card[] {
@@ -13,11 +13,13 @@ export function deck(): Card[] {
   }
   for (const value of [2, 4, 6, 8, 10]) cards.push({ id: cards.length, kind: "minus", value });
   cards.push({ id: cards.length, kind: "half" });
-  for (const kind of ["last", "four", "chance"] as const) {
+  for (const kind of ["last", "four", "chance", "erase"] as const) {
     for (let copy = 0; copy < 3; copy++) cards.push({ id: cards.length, kind });
   }
   return cards;
 }
+
+export const deckSize = deck().length;
 
 export function shuffle(cards: Card[], random: () => number) {
   for (let i = cards.length - 1; i > 0; i--) {

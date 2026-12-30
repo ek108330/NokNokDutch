@@ -2,6 +2,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { card7Tables } = require("./card7");
 
+function firstTarget(view) {
+  const targetId = view.options[0];
+  const target = view.players.find(p => p.id === targetId);
+  return view.decision.targetCard.kind === "erase" ?
+    { targetId, cardId: target.cards.find(c => c.kind === "number").id } : { targetId };
+}
+
 test("Card7 : seul l’hôte relance après enregistrement et les commandes de la première partie expirent", async () => {
   const players = ["A","B"].map((id,i) => ({ id, accountId: id, isHost: !i, connected: true }));
   const hub = { id: "room", players, gameNumber: 8, clockVersion: 1, seconds: 45, endThreshold: 100,
@@ -20,7 +27,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
     const { decision, options, saving } = hub.card7;
     if (saving) await new Promise(resolve => setImmediate(resolve));
     else if (!decision) action(players[0], "next");
-    else action(players[decision.seat], options.length ? { targetId: options[0] } : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw");
+    else action(players[decision.seat], options.length ? firstTarget(hub.card7) : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw");
   }
   assert.equal(hub.card7.phase, "finished");
   action(players[0], "replay");
@@ -36,7 +43,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
   assert.deepEqual([hub.seconds,hub.endThreshold,hub.isPrivate,hub.botDifficulty], [45,100,true,"expert"]);
   assert.ok(!hub.roundRating && !hub.resultsRound && !hub.gameFinished);
   const { decision, options, version } = hub.card7;
-  action(players[decision.seat], options.length ? { targetId: options[0] } : "stop", 8);
+  action(players[decision.seat], options.length ? firstTarget(hub.card7) : "stop", 8);
   assert.equal(hub.card7.version, version);
   tables.drop(hub);
 });
@@ -50,7 +57,7 @@ test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second l
   for (let i=0; i<100 && hub.card7.decision; i++) {
     const { decision, version, options } = hub.card7;
     const player = players[decision.seat];
-    const choice = options.length ? { targetId: options[0] } : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw";
+    const choice = options.length ? firstTarget(hub.card7) : !decision.forced && hub.card7.players[decision.seat].drawn ? "stop" : "draw";
     tables.action({ hub, player }, { version, hubId: hub.id, gameNumber: 1, choice });
   }
   const request = { version: hub.card7.version, hubId: hub.id, gameNumber: 1, choice: "next" };

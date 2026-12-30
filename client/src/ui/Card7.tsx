@@ -12,9 +12,9 @@ import type { PlayGameSound } from "./useGameAudio";
 import { Card7Motion } from "./Card7Motion";
 import { useCard7Motion } from "./useCard7Motion";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Crown, FlagTriangleRight, Heart, Shield } from "lucide-react";
+import { ArrowLeft, Crown, Eraser, FlagTriangleRight, Heart, Shield } from "lucide-react";
 import type { Hub, HubOption } from "../../../shared/hubTypes";
-import { type Card, deck, score } from "../../../shared/card7/deck";
+import { type Card, deck, deckSize, score } from "../../../shared/card7/deck";
 import type { Card7View, Choice } from "../../../shared/card7/view";
 import { serverNow } from "../network/serverClock";
 import PlayerAvatar from "./PlayerAvatar";
@@ -24,11 +24,11 @@ import { useTableMatch } from "./useTableSession";
 function Face({ card, elimination }: { card?: Card; elimination?: boolean }) {
   if (!card) return <span className="c7-card" data-kind="back"><b>7</b></span>;
   const label = card.kind === "number" ? String(card.value) : card.kind === "minus" ? "−" + card.value :
-    { half: "÷2", chance: "Seconde chance", last: "Dernière", four: "×4" }[card.kind];
+    { half: "÷2", chance: "Seconde chance", last: "Dernière", four: "×4", erase: "Effacement" }[card.kind];
   return <span className="c7-card" role="img" data-card={card.id} data-elimination={elimination}
     aria-label={elimination ? "Carte éliminatoire · " + label : label} data-kind={card.kind}>
     {card.kind === "chance" ? <><Shield /><Heart className="c7-heart" fill="currentColor" /></> :
-      card.kind === "last" ? <FlagTriangleRight /> : label}
+      card.kind === "last" ? <FlagTriangleRight /> : card.kind === "erase" ? <Eraser /> : label}
   </span>;
 }
 
@@ -53,6 +53,7 @@ function Timer({ deadline, online }: { deadline: number; online: boolean }) {
 
 function explanation(card: Card) {
   switch (card.kind) {
+    case "erase": return "Effacement · Supprime un numéro en jeu";
     case "four": return "Quatre à la suite · La cible pioche 4 fois";
     case "last": return "Dernière · La cible pioche puis s’arrête";
     case "half": return "Division · Somme de la cible divisée par 2";
@@ -93,6 +94,10 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const name = (id: string) => member(id)?.pseudo ?? "Parti";
   const host = playerId === hub.hostId;
   const pending = decision?.targetCard;
+  const [picked, setPicked] = useState<{ sequence: string; id: string }>();
+  const erasing = mine && pending?.kind === "erase";
+  const eraseTarget = erasing && (decision.selfOnly ? actor :
+    players.find(p => picked?.sequence === sequence && p.id === picked.id && options.includes(p.id)));
   const sounded = useRef("");
   useEffect(() => {
     if (!at) return;
@@ -101,7 +106,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
     sounded.current = sequence;
     for (const { kind, card } of view.motion.moves) {
       if (kind === "assign") playSound(card.kind === "minus" || card.kind === "half" ? "card7-malus" : "card7-action");
-      else if (kind === "save") playSound("card7-action");
+      else if (kind === "save" || kind === "erase") playSound("card7-action");
       else if (kind === "out") playSound("card7-out");
       else if (kind === "seven") playSound("card7-seven");
       else if (kind === "straight") playSound("card7-straight");
@@ -111,11 +116,16 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
   const effects = new Set(moves.filter(showsPanel).map(move => {
     if (move.kind === "out" || move.kind === "seven" || move.kind === "straight") return;
     if (move.kind === "save") return name(move.player) + " · Seconde chance utilisée";
+    if (move.kind === "erase" && move.card.kind === "number") return name(move.player) + " · " + move.card.value + " effacé";
+    if (move.card.kind === "erase" && moves.some(m => m.kind === "discard" && m.card.id === move.card.id)) {
+      return moves.some(m => m.kind === "erase") ? undefined : "Effacement · Aucun numéro à effacer";
+    }
     const queued = view.effects.some(effect => effect.deferred.some(card => card.id === move.card.id));
-    return queued ? (move.card.kind === "four" ? "Quatre à la suite" : "Dernière") + " · En attente" : explanation(move.card);
+    return queued ? (move.card.kind === "erase" ? "Effacement" : move.card.kind === "four" ? "Quatre à la suite" : "Dernière") + " · En attente" : explanation(move.card);
   }));
   effects.delete(undefined);
-  const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" : pending && mine ? "Choisis une cible" : "";
+  const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" :
+    erasing && !eraseTarget ? "Effacement · Choisis un joueur" : pending && mine && !eraseTarget ? "Choisis une cible" : "";
   const [now, tick] = useState(() => performance.now());
   useEffect(() => {
     const timer = setInterval(() => tick(performance.now()), 250);
@@ -184,7 +194,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           const info = member(player.id);
           const emoji = visible.get(player.id);
           const position = positions[players.length][(index - self + players.length) % players.length];
-          const target = mine && options.includes(player.id);
+          const target = mine && !eraseTarget && options.includes(player.id);
           const activeEffects = view.effects.filter(e => e.player === player.id);
           const queued = activeEffects.flatMap(e => e.deferred);
           const count = queued.length + player.cards.length + Number(!!player.eliminationCard);
@@ -192,7 +202,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
           return <button key={player.id} type="button" className="c7-seat" data-player={player.id} data-seat={position}
             data-state={player.status} data-active={actor === player || undefined}
             aria-label={target ? "Cibler " + name(player.id) : undefined}
-            disabled={!target} onClick={() => send({ targetId: player.id })}>
+            disabled={!target} onClick={() => erasing ? setPicked({ sequence, id: player.id }) : send({ targetId: player.id })}>
             {enabled && emoji && <span className="table-emoji" role="status" key={emoji.until}
               aria-label={name(player.id) + " · " + emojis[emoji.emoji].label}>{emojis[emoji.emoji].symbol}</span>}
             {actor === player && decision && !hub.hostPause && <Timer key={decision.deadline} deadline={decision.deadline} online={online} />}
@@ -211,7 +221,7 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
               {moves.some(move => move.kind === "out" && move.player === player.id) &&
                 <span className="c7-stamp" role="status" style={{ animationDuration: panelMs + "ms" }}>ÉLIMINÉ</span>}
             </span>
-            <span className="c7-hand" data-count={Math.min(7, count)} data-full={count > 7 || undefined}>
+            <span className="c7-hand" data-count={count} data-full={count > 7 || undefined}>
               <HandCards player={player} />
               {queued.map(card => <span className="c7-queued" key={card.id} aria-label="Action en attente"><Face card={card} /></span>)}
               {straights.has(player.id) && champion !== player && <span className="c7-straight" role="status">Suite +50 %</span>}
@@ -236,6 +246,15 @@ export function Card7Table({ playSound, hub, view, playerId = "", settings, send
         </div>
       </div>
       <Card7Motion {...motion} online={online} face={card => <Face card={card} />} />
+      {eraseTarget && <section className="c7-erase" aria-label="Effacement">
+        <header><Face card={pending} /><strong>Effacement</strong><Timer deadline={decision.deadline} online={online} /></header>
+        <p>{decision.selfOnly ? "Après ×4, efface un de tes numéros" :
+          eraseTarget === actor ? "Efface un de tes numéros" : <>Efface un numéro de <b>{name(eraseTarget.id)}</b></>}</p>
+        <div>{eraseTarget.cards.map(c => c.kind === "number" &&
+          <button type="button" key={c.id} aria-label={"Effacer le " + c.value}
+            onClick={() => send({ targetId: eraseTarget.id, cardId: c.id })}><Face card={c} /></button>)}</div>
+        {options.length > 1 && <button type="button" onClick={() => setPicked(undefined)}><ArrowLeft size={17} /> Changer de joueur</button>}
+      </section>}
       {champion && <div className="c7-celebration" style={{ animationDuration: sevenMs + "ms" }}>
         <div className="c7-burst">
           {Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: (i * 51 + 4) % 98 + "%",
@@ -292,10 +311,11 @@ export function Card7Rules({ titleId, onBack }: { titleId: string; onBack: () =>
         "Dernière — la cible pioche une carte puis s’arrête si elle survit.",
         "Quatre à la suite — la cible pioche quatre fois, sauf élimination ou fin de manche.",
         "Seconde chance — défausse les deux numéros identiques et cette protection. Toute protection supplémentaire passe à un adversaire sans protection.",
+        "Effacement — choisis un joueur en lice, toi compris, puis un numéro à défausser. À la fin du temps, un numéro est tiré au sort. Sans numéro, la carte est défaussée sans effet. Pendant un ×4, attends la quatrième pioche et efface uniquement chez toi si tu es encore en lice et que la manche continue.",
       ][index]}</p>)}
       <p>Choisis un joueur en lice, toi compris, pour un malus ou une pioche imposée. Si tu es seul, la carte te revient automatiquement.</p>
       <p>La cible pioche elle-même avec un nouveau chronomètre à chaque carte. Pendant « Quatre à la suite », garde les actions en attente et joue-les dans l’ordre après la quatrième pioche. Seconde chance protège immédiatement. Un doublon sans protection interrompt la série et sept numéros différents mettent fin à la manche. Le tour revient ensuite au joueur suivant celui qui a déclenché la première action.</p>
-      <p>Chaque manche commence avec 94 cartes mélangées et une défausse vide. Si la pioche s’épuise, un paquet complet est mélangé sans toucher aux cartes en jeu.</p>
+      <p>Chaque manche commence avec {deckSize} cartes mélangées dont trois Effacements et une défausse vide. Si la pioche s’épuise, un paquet complet est mélangé sans toucher aux cartes en jeu.</p>
     </section></div>
   </main>;
 }

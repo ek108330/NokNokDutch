@@ -55,7 +55,7 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
     for (let step = 0; step < 160; step++) {
       if (await host.getByRole("button", { name: "Piocher", exact: true }).isVisible()) break;
       for (const page of [host, guest]) {
-        const choice = page.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
+        const choice = page.locator(".c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
         if (await choice.isVisible()) await choice.click();
       }
       const next = host.getByText("Manche suivante", { exact: true });
@@ -103,6 +103,71 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
   }
 });
 
+test("Card7 : Effacement sélectionne un joueur puis un numéro et anime la défausse", async ({ browser, baseURL }, info) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, hasTouch: true });
+  try {
+    await page.goto("/");
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await click("Jeux");
+    await click("Card7");
+    await page.getByRole("switch", { name: "Mode hors ligne" }).click();
+    await click("Créer un hub hors ligne");
+    await click("Ajouter un bot");
+    await expect(page.locator(".lobby-players li")).toHaveCount(2);
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>(resolve => {
+        const open = indexedDB.open("noknokdutch-offline");
+        open.onsuccess = () => resolve(open.result);
+      });
+      const tx = db.transaction("tables", "readwrite");
+      const store = tx.objectStore("tables");
+      const get = store.get("current");
+      get.onsuccess = () => {
+        const saved = get.result;
+        const players = saved.hub.players.map(({ id }: { id: string }, i: number) => ({
+          id, total: 0, status: "active", drawn: true,
+          cards: (i ? [3, 5, 6, 8, 10, 12] : [1, 2, 4]).map(value => ({ id: value, kind: "number", value })),
+        }));
+        players[1].cards.push({ id: 20, kind: "chance" }, { id: 21, kind: "minus", value: 2 });
+        saved.card7 = { settings: { goal: 200, seconds: 30 }, players, first: 0, next: 1, version: 5,
+          history: [], phase: "playing", winners: [], roundWinners: [], stock: [{ id: 22, kind: "erase" }],
+          discard: [], stack: [], decision: { seat: 0, deadline: Date.now() + 30000 } };
+        store.put(saved, "current");
+      };
+      await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); });
+      db.close();
+    });
+    await page.reload();
+    await click("Piocher");
+    const me = page.locator('.c7-seat[data-seat="0"]');
+    const other = page.locator('.c7-seat[data-seat="3"]');
+    await expect(me.getByRole("img", { name: "Effacement" })).toBeVisible();
+    await expect(page.locator(".c7-actions button")).toHaveCount(0);
+    await expect(page.locator(".c7-seat:enabled")).toHaveCount(2);
+    await me.click();
+    await expect(page.locator(".c7-erase > div button")).toHaveCount(3);
+    await click("Changer de joueur");
+    await other.click();
+    await expect(page.locator(".c7-erase > div button")).toHaveCount(6);
+    await expect(other.locator(".c7-hand")).toHaveAttribute("data-count", "8");
+    await expect(other.locator(".c7-points")).toHaveText("+42 pts");
+    for (const [width, height] of [[360, 640], [360, 800], [800, 360], [360, 780]]) {
+      await page.setViewportSize({ width, height });
+      await expectScreenFits(page);
+      await expect(page.locator(".c7-erase")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Effacer le 12" })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath("effacement-" + height + ".png"), scale: "css" });
+    }
+    await click("Effacer le 12");
+    await expect(page.locator('[data-move="erase"] .c7-flight')).toHaveText("12");
+    await expect(other.locator(".c7-points")).toHaveText("+30 pts");
+    await expect(other.locator(".c7-hand")).toHaveAttribute("data-count", "7");
+    await expect(other.locator(".c7-hand .c7-card")).toHaveCount(7);
+    await expect(page.locator(".c7-piles [data-kind=number]")).toHaveText("12");
+    await expect(page.locator(".c7-effect")).toContainText("12 effacé");
+  } finally { await page.close(); }
+});
+
 test("Card7 retrouve la table locale après rechargement", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto("/");
@@ -140,7 +205,7 @@ test("un arrivant Card7 attend la manche suivante et conserve sa place", async (
     await expect(guest.locator(".c7-actions button")).toHaveCount(0);
     const next = host.getByRole("button", { name: "Manche suivante" });
     for (let i=0; i<270 && !await next.isVisible(); i++) {
-      const choice = host.locator(".c7-seat:enabled, .c7-actions button:enabled").first();
+      const choice = host.locator(".c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
       if (await choice.isVisible()) await choice.click();
       await host.waitForTimeout(180);
     }
@@ -316,7 +381,7 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         await expect(page.locator('.c7-seat[data-seat="0"] .leader-crown')).toBeVisible();
         await expect(page.locator(".active-variants .c7-goal")).toHaveText("200 pts");
         await page.screenshot({path:info.outputPath("couronne.png"),scale:"css"});
-        await expect(page.locator(".c7-piles div > b")).toHaveText("94");
+        await expect(page.locator(".c7-piles div > b")).toHaveText("97");
         continue;
       }
       const effect = page.locator(draw === 7 ? ".c7-celebration" : ".c7-name .c7-stamp");
@@ -395,7 +460,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
             clearInterval(timer);
             return;
           }
-          const target = table.querySelector<HTMLButtonElement>(".c7-seat:enabled");
+          const target = table.querySelector<HTMLButtonElement>(".c7-seat:enabled, .c7-erase > div button");
           const next = table.querySelector<HTMLButtonElement>(".round-results .result-primary");
           const stop = table.querySelectorAll('.c7-seat[data-seat="0"] .c7-hand .c7-card').length >= 3;
           const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions .c7-draw");
@@ -479,7 +544,7 @@ test("Card7 conserve le dernier humain après le départ de l’hôte et ferme l
     await leave(host);
     await expect(guest.locator(".c7-screen")).toBeVisible();
     for (let i=0;i<30 && !await guest.locator(".round-results").isVisible();i++) {
-      const action = guest.locator(".c7-seat:enabled,.c7-actions button:enabled").first();
+      const action = guest.locator(".c7-seat:enabled,.c7-erase > div button,.c7-actions button:enabled").first();
       if (await action.isVisible()) await action.click();
       await guest.waitForTimeout(130);
     }

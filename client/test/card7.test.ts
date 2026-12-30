@@ -1,10 +1,10 @@
-import { project } from "../../shared/card7/view.ts";
+import { choose, project } from "../../shared/card7/view.ts";
 import { addVisit, card7Round, newSession } from "../../shared/card7/session.ts";
 import { trackTableMatch, type TableMatch } from "../../shared/tableSession.ts";
 import { botChoice } from "../../shared/card7/bot.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deck, score, type Card } from "../../shared/card7/deck.ts";
+import { deck, deckSize, score, type Card } from "../../shared/card7/deck.ts";
 import { botDelay, start, play, leave, nextRound, targets, type Game } from "../../shared/card7/engine.ts";
 
 const random = () => 0;
@@ -45,17 +45,17 @@ function conserved(game: Game) {
   for (const player of game.players) if (player.eliminationCard) cards.push(player.eliminationCard);
   for (const task of game.stack) cards.push(...task.deferred ?? []);
   if (game.decision?.targetCard) cards.push(game.decision.targetCard);
-  assert.equal(cards.length, 94);
-  assert.equal(new Set(cards.map(card => card.id)).size, 94);
+  assert.equal(cards.length, deckSize);
+  assert.equal(new Set(cards.map(card => card.id)).size, deckSize);
 }
 
 test("Card7 : composition et priorités de calcul", () => {
   const cards = deck();
-  assert.equal(cards.length, 94);
+  assert.equal(cards.length, 97);
   for (let value = 0; value <= 12; value++) {
     assert.equal(cards.filter(card => card.kind === "number" && card.value === value).length, Math.max(1, value));
   }
-  for (const kind of ["last", "four", "chance"]) assert.equal(cards.filter(card => card.kind === kind).length, 3);
+  for (const kind of ["last", "four", "chance", "erase"]) assert.equal(cards.filter(card => card.kind === kind).length, 3);
   const hand = (faces: Face[]) => faces.map(face => take(cards, face));
   assert.equal(score(hand([0, 3, 5, 6, 8, 9, 12, -10, -8, -6, -4, -2, "half"])).points, 15);
   const example = setup([[1, 4, 7, 8, 9, 11, 12, "half", -10], []], []).players[0].cards;
@@ -267,7 +267,7 @@ test("Card7 : le dernier joueur peut continuer et l’abandon préserve la manch
   conserved(game);
 });
 
-test("Card7 : 94 cartes neuves et défausse vide à chaque manche", () => {
+test("Card7 : paquet neuf et défausse vide à chaque manche", () => {
   const game = setup([[4], [3]], ["last", 7]);
   act(game, "draw");
   act(game, 1);
@@ -277,7 +277,8 @@ test("Card7 : 94 cartes neuves et défausse vide à chaque manche", () => {
   assert.ok(nextRound(game, 0, random));
   assert.equal(game.decision?.seat, 1);
   assert.equal(game.settings.goal, 200);
-  assert.equal(game.stock.length, 94);
+  assert.equal(game.stock.length, deckSize);
+  assert.equal(game.stock.filter(c => c.kind === "erase").length, 3);
   assert.equal(game.discard.length, 0);
   assert.notDeepEqual(game.stock, deck());
   conserved(game);
@@ -292,10 +293,11 @@ test("Card7 : paquet complet en cours de série, cartes et effet préservés", (
   assert.equal(project(game).forced, 3);
   assert.equal(project(game).effects[0].player, "2");
   assert.deepEqual(game.players[2].cards.map(c => c.kind === "number" && c.value), [8, 1]);
-  assert.equal(game.stock.length, 94);
-  assert.deepEqual(game.stock.map(c => c.id).sort((a,b) => a-b), deck().map(c => c.id + 94));
+  assert.equal(game.stock.length, deckSize);
+  assert.equal(game.stock.filter(c => c.kind === "erase").length, 3);
+  assert.deepEqual(game.stock.map(c => c.id).sort((a,b) => a-b), deck().map(c => c.id + deckSize));
   act(game, "draw");
-  assert.equal(game.stock.length, 93);
+  assert.equal(game.stock.length, deckSize - 1);
 });
 
 test("Card7 : malus sur soi, cible sécurisée refusée et attribution automatique", () => {
@@ -330,6 +332,141 @@ test("Card7 : quatre pioches sur soi, puis tour du joueur suivant", () => {
   assert.equal(game.players[0].stats.forced, 4);
   assert.equal(game.players[0].stats.survived, 1);
   conserved(game);
+});
+
+test("Card7 : Effacement oblige à choisir un numéro en lice et diffuse la suppression", () => {
+  const game = setup([[0], [12, 4, -2, "half", "chance"], [5], [6], [7], ["last"]], ["erase"]);
+  game.players[2].status = "stopped";
+  game.players[3].status = "out";
+  game.players[4].status = "left";
+  act(game, "draw");
+  const [me, target] = game.players;
+  const [number, kept, ...specials] = target.cards;
+  const now = game.decision!.deadline - 1;
+  assert.deepEqual(project(game).options, [me.id, target.id]);
+  const before = structuredClone(game);
+  for (const choice of ["draw", "stop", { targetId: target.id },
+    ...specials.map(c => ({ targetId: target.id, cardId: c.id })),
+    ...game.players.slice(2).map(p => ({ targetId: p.id, cardId: p.cards[0].id })),
+    { targetId: me.id, cardId: number.id }] as const) {
+    assert.equal(choose(game, me.id, choice, now), false);
+  }
+  assert.deepEqual(game, before);
+  const choice = { targetId: target.id, cardId: number.id };
+  assert.equal(choose(game, target.id, choice, now), false);
+  assert.ok(choose(game, me.id, choice, now));
+  assert.deepEqual(target.cards, [kept, ...specials]);
+  assert.equal(score(before.players[1].cards).points - score(target.cards).points, 6);
+  assert.deepEqual(game.discard.map(c => c.kind), ["erase", "number"]);
+  assert.equal(project(game).discard, number);
+  assert.deepEqual(project(game).motion?.moves.at(-1), { kind: "erase", player: target.id, source: me.id, card: number });
+  assert.equal(game.decision?.seat, 1);
+  conserved(game);
+});
+
+test("Card7 : Effacement sur soi, à échéance et sans numéro disponible", () => {
+  const game = setup([[0, 7], [5]], ["erase", "erase"]);
+  act(game, "draw");
+  const [me, other] = game.players;
+  assert.ok(choose(game, me.id, { targetId: me.id, cardId: 0 }, game.decision!.deadline - 1));
+  assert.equal(me.cards.length, 1);
+  act(game, "draw");
+  assert.ok(play(game, { version: game.version, playerId: other.id, action: "timeout" }, game.decision!.deadline, () => .99));
+  assert.deepEqual(other.cards, []);
+  conserved(game);
+
+  const empty = setup([["chance"], [-2], [12]], ["erase"]);
+  empty.players[2].status = "stopped";
+  act(empty, "draw");
+  assert.equal(empty.decision?.seat, 1);
+  assert.equal(empty.decision?.targetCard, undefined);
+  assert.deepEqual(empty.discard.map(c => c.kind), ["erase"]);
+  conserved(empty);
+});
+
+test("Card7 : ×4 reporte les Effacements, impose sa propre main et réévalue les numéros", () => {
+  const game = setup([[12], [], [4]], ["four", "erase", "chance", "erase", 9]);
+  act(game, "draw");
+  act(game, 1);
+  for (let i = 4; i; i--) {
+    assert.equal(project(game).forced, i);
+    act(game, "draw");
+    conserved(game);
+  }
+  const [source, me] = game.players;
+  assert.equal(game.decision?.targetCard?.kind, "erase");
+  assert.deepEqual(targets(game), [me.id]);
+  assert.equal(choose(game, me.id, { targetId: source.id, cardId: source.cards[0].id }, game.decision!.deadline - 1), false);
+  act(game, "timeout");
+  assert.deepEqual(me.cards.map(c => c.kind), ["chance"]);
+  assert.deepEqual(game.discard.map(c => c.kind), ["four", "erase", "number", "erase"]);
+  assert.equal(game.decision?.targetCard, undefined);
+  assert.equal(game.decision?.seat, 1);
+  conserved(game);
+});
+
+test("Card7 : élimination ou 7 d’or pendant ×4 annule Effacement", () => {
+  for (const last of [4, 7]) {
+    const game = setup([[12], [1,2,3,4,5,6]], ["four", "erase", last]);
+    act(game, "draw");
+    act(game, 1);
+    act(game, "draw");
+    act(game, "draw");
+    assert.equal(game.phase, last === 4 ? "playing" : "results");
+    assert.equal(game.decision?.targetCard, undefined);
+    assert.deepEqual(game.discard.map(c => c.kind), ["four", "erase"]);
+    assert.equal(game.players[1].cards.length, last === 4 ? 6 : 7);
+    conserved(game);
+  }
+});
+
+test("Card7 : le départ de la cible ne transforme pas Effacement en carte de la main", () => {
+  for (const own of [[], [3]]) {
+    const game = setup([own, [9], [6]], ["erase"]);
+    game.players[2].status = "stopped";
+    act(game, "draw");
+    assert.ok(leave(game, "1", 30000, random));
+    if (own.length) {
+      assert.deepEqual(targets(game), ["0"]);
+      act(game, "timeout");
+    }
+    assert.deepEqual(game.players[0].cards, []);
+    assert.deepEqual(game.discard.map(c => c.kind), own.length ? ["erase", "number"] : ["erase"]);
+    assert.equal(game.decision?.targetCard, undefined);
+    conserved(game);
+  }
+});
+
+test("Card7 : après ×4, le bot efface chez lui pour former une suite", () => {
+  const game = setup([[12], [8]], ["four", 1, 9, 10, "erase"]);
+  act(game, "draw");
+  act(game, 1);
+  for (let n = 0; n < 4; n++) act(game, "draw");
+  const me = game.players[1];
+  assert.equal(project(game).decision?.selfOnly, true);
+  assert.equal(score(me.cards).points, 28);
+  const choice = botChoice(game, "standard-v2");
+  assert.deepEqual(choice, { targetId: me.id, cardId: me.cards[1].id });
+  assert.ok(choose(game, me.id, choice, game.decision!.deadline - 1));
+  assert.equal(score(me.cards).points, 40);
+  assert.equal(score(me.cards).straight, true);
+  conserved(game);
+});
+
+test("Card7 : les bots effacent un gros numéro, cassent une suite ou complètent la leur", () => {
+  for (const [hands, seat, index] of [
+    [[[3], [4, 12], [6]], 1, 1],
+    [[[2], [12], [7, 8, 9, 10]], 2, 2],
+    [[[8, 9, 10, 1], [4]], 0, 3],
+  ] as const) {
+    const game = setup(hands.map(h => [...h]), ["erase"]);
+    act(game, "draw");
+    const target = game.players[seat];
+    const choice = botChoice(game, "expert");
+    assert.deepEqual(choice, { targetId: target.id, cardId: target.cards[index].id });
+    assert.ok(choose(game, game.players[0].id, choice, game.decision!.deadline - 1));
+    conserved(game);
+  }
 });
 
 test("Card7 : les cinq stratégies ignorent l’ordre de la pioche", () => {
