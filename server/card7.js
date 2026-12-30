@@ -1,6 +1,6 @@
 const { applyNextOptions, canContinueAlone, createHubBot, seatHubBot } = require("./hubManager");
 const { advanceRound, createCard7, project, automatic, choose, durations, goals } = require("../shared/card7/view.ts");
-const { botDelay, leave, sevenMs } = require("../shared/card7/engine.ts");
+const { botDelay, leave, sevenMs, swaps } = require("../shared/card7/engine.ts");
 const { recordTableRound } = require("./tableSession");
 
 function card7Tables(getHub, broadcast, save, replaceBots) {
@@ -122,7 +122,7 @@ function card7Tables(getHub, broadcast, save, replaceBots) {
       const id = choice.swapSelection;
       if (decision?.targetCard?.kind !== "swap" || Date.now() >= decision.deadline ||
           players[decision.seat].id !== player.id || (entry.selection?.id ?? null) === id ||
-          (id !== null && !players[decision.seat].cards.some(c => c.kind === "number" && c.id === id))) return;
+          (id !== null && !swaps(entry.game).some(pair => pair.give === id || pair.take === id))) return;
       entry.selection = id === null ? undefined : { version, id };
       broadcast();
       return;

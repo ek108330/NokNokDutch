@@ -34,27 +34,30 @@ function Face({ card, elimination }: { card?: Card; elimination?: boolean }) {
   </span>;
 }
 
-type SwapSelection = {
-  opponent?: string;
-  selected: (id: number) => boolean;
-  choose?: (id: number) => void;
-};
+type NumberCard = Extract<Card, { kind: "number" }>;
+type NumberChoice = { label: string; selected?: boolean; choose?: () => void };
 
-function SwapNumber({ card, selection }: { card: Extract<Card, { kind: "number" }>; selection: SwapSelection }) {
-  const { choose, selected, opponent } = selection;
-  const tap = useTapAction(choose && (() => choose(card.id)));
-  const marked = selected(card.id);
+function ActionNumber({ card, choice }: { card: NumberCard; choice: NumberChoice }) {
+  const { choose, selected, label } = choice;
+  const tap = useTapAction(choose);
   const attrs = { className: "c7-card", "data-kind": card.kind, "data-card": card.id,
-    "data-exchange-selected": marked || undefined };
+    "data-exchange-selected": selected || undefined };
   if (!choose) return <span {...attrs} role="img" aria-label={String(card.value)}>{card.value}</span>;
-  return <button type="button" {...attrs} {...tap} aria-pressed={marked}
-    aria-label={opponent ? "Prendre " + card.value + " à " + opponent : "Donner " + card.value}>{card.value}</button>;
+  return <button type="button" {...attrs} {...tap} aria-pressed={selected} aria-label={label}>{card.value}</button>;
 }
 
-function HandCards({ player, selection }: { player: Card7View["players"][number]; selection?: SwapSelection }) {
+type SeatPlayer = Card7View["players"][number];
+function HandCards({ player, choiceFor }: {
+  player: SeatPlayer; choiceFor?: (player: SeatPlayer, card: NumberCard) => NumberChoice | undefined;
+}) {
   return <>
-    {player.cards.map(card => selection && card.kind === "number"
-      ? <SwapNumber key={card.id} card={card} selection={selection} /> : <Face key={card.id} card={card} />)}
+    {player.cards.map(card => {
+      if (card.kind === "number") {
+        const choice = choiceFor?.(player, card);
+        if (choice) return <ActionNumber key={card.id} card={card} choice={choice} />;
+      }
+      return <Face key={card.id} card={card} />;
+    })}
     {player.eliminationCard && <Face card={player.eliminationCard} elimination />}
   </>;
 }
@@ -118,26 +121,36 @@ export function Card7Table({ playSound, hub, view: current, playerId = "", setti
   const host = playerId === hub.hostId;
   const pending = decision?.targetCard;
   const swapping = pending?.kind === "swap";
-  const [selection, setSelection] = useState<{ sequence: string; give?: number }>();
-  const give = selection?.sequence === sequence ? selection.give : view.swapSelection;
-  function swapSelection(id: string): SwapSelection | undefined {
-    const own = id === actor?.id;
-    if (!swapping || (!own && !options.includes(id))) return;
-    return {
-      opponent: own ? undefined : name(id),
-      selected: card => pair ? pair.some(m => m.card.id === card) : give === card,
-      choose: !mine ? undefined : own ? card => {
-        const next = give === card ? undefined : card;
-        setSelection({ sequence, give: next });
-        if (next !== undefined) playSound("select");
-        if (online) send({ swapSelection: next ?? null });
-      } : give === undefined ? undefined : take => send({ targetId: id, give, take }),
-    };
+  const pickingNumber = swapping || pending?.kind === "erase";
+  const [selection, setSelection] = useState<{ sequence: string; id?: number }>();
+  const firstId = selection?.sequence === sequence ? selection.id : view.swapSelection;
+  const firstOwner = swapping && firstId !== undefined
+    ? players.find(p => p.cards.some(c => c.kind === "number" && c.id === firstId)) : undefined;
+  function choiceFor(player: SeatPlayer, card: NumberCard): NumberChoice | undefined {
+    const own = player === actor;
+    if (pending?.kind === "erase") {
+      if (!mine || !options.includes(player.id)) return;
+      return { label: "Effacer le " + card.value + (own ? " de ma main" : " de " + name(player.id)),
+        choose: () => send({ targetId: player.id, cardId: card.id }) };
+    }
+    if (!swapping || (!own && !options.includes(player.id))) return;
+    const selected = pair ? pair.some(m => m.card.id === card.id) : firstId === card.id;
+    const label = own ? "Donner " + card.value : "Prendre " + card.value + " à " + name(player.id);
+    if (!mine) return selected ? { label, selected } : undefined;
+    if (!firstOwner || firstId === undefined || selected) {
+      return { label, selected, choose: () => {
+        const id = selected ? undefined : card.id;
+        setSelection({ sequence, id });
+        if (!selected) playSound("select");
+        if (online) send({ swapSelection: id ?? null });
+      } };
+    }
+    const firstIsMine = firstOwner === actor;
+    if (own === firstIsMine) return;
+    return { label, selected, choose: () => send(own
+      ? { targetId: firstOwner.id, give: card.id, take: firstId }
+      : { targetId: player.id, give: firstId, take: card.id }) };
   }
-  const [picked, setPicked] = useState<{ sequence: string; id: string }>();
-  const erasing = mine && pending?.kind === "erase";
-  const eraseTarget = erasing && (decision.selfOnly ? actor :
-    players.find(p => picked?.sequence === sequence && p.id === picked.id && options.includes(p.id)));
   const sounded = useRef("");
   useEffect(() => {
     if (!at) return;
@@ -156,24 +169,22 @@ export function Card7Table({ playSound, hub, view: current, playerId = "", setti
   }, [at, online, sequence, playSound, view.motion]);
   const effects = new Set(moves.filter(showsPanel).map(move => {
     if (move.kind === "out" || move.kind === "seven" || move.kind === "straight") return;
-    if (move.card.kind === "swap" && moves.some(m => m.kind === "swap")) return;
+    if ((move.card.kind === "swap" || move.card.kind === "erase") &&
+        moves.some(m => m.kind === "discard" && m.card.id === move.card.id)) return;
     if (move.kind === "save") return name(move.player) + " · Seconde chance utilisée";
     if (move.kind === "erase" && move.card.kind === "number") return name(move.player) + " · " + move.card.value + " effacé";
-    if (move.card.kind === "erase" && moves.some(m => m.kind === "discard" && m.card.id === move.card.id)) {
-      return moves.some(m => m.kind === "erase") ? undefined : "Effacement · Aucun numéro à effacer";
-    }
     const queued = view.effects.some(effect => effect.deferred.some(card => card.id === move.card.id));
     return queued ? (move.card.kind === "erase" ? "Effacement" : move.card.kind === "four" ? "Quatre à la suite" : move.card.kind === "swap" ? "Swap" : "Dernière") + " · En attente" : explanation(move.card);
   }));
   effects.delete(undefined);
-  if (swapping) {
+  if (pickingNumber) {
     effects.clear();
-    effects.add(pair ? "Swap · Échange en cours" : !mine ? "Swap · " + name(actor!.id) + " choisit" :
-      give === undefined ? "Swap · Choisis un de tes numéros" : "Swap · Choisis un numéro adverse");
+    if (pair) effects.add("Swap · Échange en cours");
+    else if (!mine) effects.add((swapping ? "Swap" : "Effacement") + " · " + name(actor!.id) + " choisit");
+    else effects.add(swapping ? "Sélectionnez deux cartes à échanger, dont une des vôtres." : "Sélectionnez une carte à effacer");
   }
   const status = indexOfSelf < 0 ? "Tu joues à la prochaine manche" : hub.hostPause ? "Reconnexion…" :
-    erasing && !eraseTarget ? "Effacement · Choisis un joueur" :
-    pending && pending.kind !== "swap" && mine && !eraseTarget ? "Choisis une cible" : "";
+    pending && !pickingNumber && mine ? "Choisis une cible" : "";
   const [now, tick] = useState(() => performance.now());
   useEffect(() => {
     const timer = setInterval(() => tick(performance.now()), 250);
@@ -242,20 +253,19 @@ export function Card7Table({ playSound, hub, view: current, playerId = "", setti
           const info = member(player.id);
           const emoji = visible.get(player.id);
           const position = positions[players.length][(index - self + players.length) % players.length];
-          const target = mine && !eraseTarget && pending?.kind !== "swap" && options.includes(player.id);
+          const target = mine && !pickingNumber && options.includes(player.id);
           const activeEffects = view.effects.filter(e => e.player === player.id);
           const queued = activeEffects.flatMap(e => e.deferred);
           const count = queued.length + player.cards.length + Number(!!player.eliminationCard);
           const eliminated = player.status === "out" || player.status === "left";
-          const Seat = swapping ? "div" : "button";
+          const Seat = pickingNumber ? "div" : "button";
           return <Seat key={player.id} className="c7-seat" data-player={player.id} data-seat={position}
             data-state={player.status} data-active={actor === player || undefined}
             aria-label={target ? "Cibler " + name(player.id) : undefined}
-            {...(!swapping && { type: "button" as const, disabled: !target,
-              onClick: () => erasing ? setPicked({ sequence, id: player.id }) : send({ targetId: player.id }) })}>
+            {...(!pickingNumber && { type: "button" as const, disabled: !target, onClick: () => send({ targetId: player.id }) })}>
             {enabled && emoji && <span className="table-emoji" role="status" key={emoji.until}
               aria-label={name(player.id) + " · " + emojis[emoji.emoji].label}>{emojis[emoji.emoji].symbol}</span>}
-            {actor === player && decision && !paused && !eraseTarget && !pair &&
+            {actor === player && decision && !paused && !pair &&
               <Timer key={decision.deadline} deadline={decision.deadline} online={online} />}
             <span className="c7-effect-cards">
               {activeEffects.filter(e => e.remaining > 0).map(e =>
@@ -273,7 +283,7 @@ export function Card7Table({ playSound, hub, view: current, playerId = "", setti
                 <span className="c7-stamp" role="status" style={{ animationDuration: panelMs + "ms" }}>ÉLIMINÉ</span>}
             </span>
             <span className="c7-hand" data-count={count} data-full={count > 7 || undefined}>
-              <HandCards player={player} selection={swapSelection(player.id)} />
+              <HandCards player={player} choiceFor={pickingNumber ? choiceFor : undefined} />
               {queued.map(card => <span className="c7-queued" key={card.id} aria-label="Action en attente"><Face card={card} /></span>)}
               {straights.has(player.id) && champion !== player && <span className="c7-straight" role="status">Suite +50 %</span>}
             </span>
@@ -285,7 +295,7 @@ export function Card7Table({ playSound, hub, view: current, playerId = "", setti
           <div>Pioche<Face /><b>{view.count}</b></div>
           <div>Défausse{view.discard ?
             <Face card={view.discard} /> : <span className="c7-card c7-empty" />}</div>
-          {!champion && effects.size > 0 && <aside className="c7-effect" role="status" data-swap={swapping || undefined}>
+          {!champion && effects.size > 0 && <aside className="c7-effect" role="status" data-action={pickingNumber ? pending.kind : undefined}>
             {Array.from(effects, text => <div key={text}>{text}</div>)}
           </aside>}
         </div>
@@ -296,16 +306,8 @@ export function Card7Table({ playSound, hub, view: current, playerId = "", setti
           </> : status && <span role="status">{status}</span>}
         </div>
       </div>
-      <Card7Motion {...motion} previewAt={pair && current.motion?.at} online={online} face={card => <Face card={card} />} />
-      {eraseTarget && <section className="c7-erase" aria-label="Effacement">
-        <header><Face card={pending} /><strong>Effacement</strong><Timer deadline={decision.deadline} online={online} /></header>
-        <p>{decision.selfOnly ? "Après ×4, efface un de tes numéros" :
-          eraseTarget === actor ? "Efface un de tes numéros" : <>Efface un numéro de <b>{name(eraseTarget.id)}</b></>}</p>
-        <div>{eraseTarget.cards.map(c => c.kind === "number" &&
-          <button type="button" key={c.id} aria-label={"Effacer le " + c.value}
-            onClick={() => send({ targetId: eraseTarget.id, cardId: c.id })}><Face card={c} /></button>)}</div>
-        {options.length > 1 && <button type="button" onClick={() => setPicked(undefined)}><ArrowLeft size={17} /> Changer de joueur</button>}
-      </section>}
+      <Card7Motion {...motion} measureFor={pair || pending?.kind === "erase" ? hub.gameNumber + "-" + (view.version + 1) : undefined}
+        online={online} face={card => <Face card={card} />} />
       {champion && reward && <div className="c7-celebration" data-bonus={reward.bonus} style={{ animationDuration: sevenMs + "ms" }}>
         <div className="c7-burst">
           {Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: (i * 51 + 4) % 98 + "%",

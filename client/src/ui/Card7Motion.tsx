@@ -13,27 +13,34 @@ type Props = {
   face: (card: Move["card"]) => ReactNode;
 };
 
-type SwapLayout = { at: number; cards: Map<number, DOMRect> };
+type HandLayout = { sequence: string; cards: Map<number, DOMRect> };
 
-export function Card7Motion({ batches, previewAt, ...props }: Omit<Props, "moves" | "at"> &
-  ReturnType<typeof useCard7Motion> & { previewAt?: number }) {
+export function Card7Motion({ batches, measureFor, ...props }: Omit<Props, "moves" | "at"> &
+  ReturnType<typeof useCard7Motion> & { measureFor?: string }) {
   const root = useRef<HTMLDivElement>(null);
-  const layout = useRef<SwapLayout>(null);
+  const layout = useRef<HandLayout>(null);
   useLayoutEffect(() => {
-    if (previewAt === undefined) return;
+    if (!measureFor) return;
     const table = root.current?.closest(".c7-table");
-    const cards = new Map<number, DOMRect>();
-    table?.querySelectorAll<HTMLElement>(".c7-hand:has([data-exchange-selected]) [data-card]").forEach(card => {
-      cards.set(Number(card.dataset.card), card.getBoundingClientRect());
-    });
-    layout.current = { at: previewAt, cards };
-  }, [previewAt]);
+    if (!table) return;
+    const measure = () => {
+      const cards = new Map<number, DOMRect>();
+      table.querySelectorAll<HTMLElement>(".c7-hand [data-card]").forEach(card => {
+        cards.set(Number(card.dataset.card), card.getBoundingClientRect());
+      });
+      layout.current = { sequence: measureFor, cards };
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, [measureFor]);
   return <div ref={root} className="c7-motion" aria-live="polite">
     {batches.map(batch => <MotionBatch key={batch.sequence} {...props} {...batch} layout={layout} />)}
   </div>;
 }
 
-function MotionBatch(props: Props & { sequence: string; finish: (id: string) => void; layout: RefObject<SwapLayout | null> }) {
+function MotionBatch(props: Props & { sequence: string; finish: (id: string) => void; layout: RefObject<HandLayout | null> }) {
   const layer = useRef<HTMLDivElement>(null);
   const { moves, at, online, sequence, finish, layout } = props;
   useLayoutEffect(() => {
@@ -57,7 +64,7 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       return [rect.left + rect.width / 2 - bounds.left, rect.top + rect.height / 2 - bounds.top];
     };
     const step = Math.min(145, staggerMs / Math.max(1, moves.length - 1));
-    const origins = layout.current?.at === at ? layout.current.cards : undefined;
+    const origins = layout.current?.sequence === sequence ? layout.current.cards : undefined;
     const swaps = moves.filter(m => m.kind === "swap");
     moves.forEach(({ player, card, kind, source }, index) => {
       const item = root.children[index];
@@ -104,7 +111,8 @@ function MotionBatch(props: Props & { sequence: string; finish: (id: string) => 
       const from = toDiscard ? hand : kind === "assign" ?
         seats.find(node => node.dataset.player === source)?.querySelector(".c7-hand") ?? hand : piles[0];
       const to = toDiscard ? piles[1] : kind === "reveal" || kind === "assign" ? seat.querySelector('.c7-effect-card [data-card="' + card.id + '"]') ?? destination ?? hand : destination ?? hand;
-      const [x,y] = point(from);
+      const origin = kind === "erase" && origins?.get(card.id);
+      const [x,y] = origin ? [origin.left + origin.width / 2 - bounds.left, origin.top + origin.height / 2 - bounds.top] : point(from);
       const [u,v] = point(to);
       const pose = (a: number,b: number,angle: number,scale: number) =>
         "translate3d(" + a + "px," + b + "px,0) translate(-50%,-50%) rotate(" + angle + "deg) scale(" + scale + ")";

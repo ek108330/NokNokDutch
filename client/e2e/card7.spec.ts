@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { expectScreenFits, guestIdentity, openSettings, resolveTableDeparture } from "./tableFlow";
 import { heardTone, observeAudio } from "./audioFlow";
 
-const choices = ".c7-hand:not(:has([aria-pressed=true])) button, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled";
+const choices = ".c7-hand button:not([aria-pressed=true]), .c7-seat:enabled, .c7-actions button:enabled";
 
 test("Card7 conserve le lobby et synchronise la table à six", async ({ browser, baseURL }, info) => {
   test.setTimeout(90000);
@@ -106,7 +106,7 @@ test("Card7 conserve le lobby et synchronise la table à six", async ({ browser,
   }
 });
 
-test("Card7 : Effacement sélectionne un joueur puis un numéro et anime la défausse", async ({ browser, baseURL }, info) => {
+test("Card7 : Effacement cible directement un numéro et anime la défausse", async ({ browser, baseURL }, info) => {
   const page = await browser.newPage({ baseURL, viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, hasTouch: true });
   try {
     await page.goto("/");
@@ -146,22 +146,24 @@ test("Card7 : Effacement sélectionne un joueur puis un numéro et anime la déf
     const other = page.locator('.c7-seat[data-seat="3"]');
     await expect(me.getByRole("img", { name: "Effacement" })).toBeVisible();
     await expect(page.locator(".c7-actions button")).toHaveCount(0);
-    await expect(page.locator(".c7-seat:enabled")).toHaveCount(2);
-    await me.click();
-    await expect(page.locator(".c7-erase > div button")).toHaveCount(3);
-    await click("Changer de joueur");
-    await other.click();
-    await expect(page.locator(".c7-erase > div button")).toHaveCount(6);
+    const prompt = page.locator('.c7-effect[data-action="erase"]');
+    const erase = other.getByRole("button", { name: /Effacer le 12/ });
+    await expect(prompt).toHaveText("Sélectionnez une carte à effacer");
+    await expect(page.locator(".c7-seat:enabled, .c7-erase")).toHaveCount(0);
+    await expect(me.locator(".c7-hand button")).toHaveCount(3);
+    await expect(other.locator(".c7-hand button")).toHaveCount(6);
+    await expect(page.locator('.c7-hand button:not([data-kind="number"])')).toHaveCount(0);
     await expect(other.locator(".c7-hand")).toHaveAttribute("data-count", "8");
     await expect(other.locator(".c7-points")).toHaveText("+42 pts");
     for (const [width, height] of [[360, 640], [360, 800], [800, 360], [360, 780]]) {
       await page.setViewportSize({ width, height });
       await expectScreenFits(page);
-      await expect(page.locator(".c7-erase")).toBeInViewport({ ratio: 1 });
-      await expect(page.getByRole("button", { name: "Effacer le 12" })).toBeInViewport({ ratio: 1 });
+      await expect(prompt).toBeInViewport({ ratio: 1 });
+      await expect(erase).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: info.outputPath("effacement-" + height + ".png"), scale: "css" });
     }
-    await click("Effacer le 12");
+    await erase.tap();
+    await expect(prompt).toHaveCount(0);
     await expect(page.locator('[data-move="erase"] .c7-flight')).toHaveText("12");
     await expect(other.locator(".c7-points")).toHaveText("+30 pts");
     await expect(other.locator(".c7-hand")).toHaveAttribute("data-count", "7");
@@ -277,7 +279,8 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
           const players = saved.hub.players.map(({id}: {id:string},i:number) => ({
             ...(!i && spentChance && { hadChance: true, stats: { chances: 1 } }),
             id, total: i ? (draw === 7 ? 250 : 0) : draw ? 190 : 100, status: i && draw > 0 ? "stopped" : "active",
-            cards: i ? [number(12)] : (draw === 3 ? [2,4,3] : [1,2,3,4,5,6].slice(draw ? 0 : 1)).map(value => number(value)),
+            cards: i ? (draw === -1 ? [number(11),number(12)] : [number(12)]) :
+              (draw === 3 ? [2,4,3] : [1,2,3,4,5,6].slice(draw ? 0 : 1)).map(value => number(value)),
           }));
           saved.card7 = { settings: { goal: 200, seconds: 45 }, players, first: 0, next: 1, version: 5,
             history: [], phase: "playing", winners: [], roundWinners: [], stock: draw === -1 ? [{kind:"swap",id:20}] : draw ? [number(draw,20)] : [number(12,22), number(0,25), {kind:"chance",id:24},
@@ -291,27 +294,36 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
       await page.reload();
       if (draw === -1) {
         await click("Piocher");
-        const prompt = page.locator(".c7-effect[data-swap]");
+        const prompt = page.locator('.c7-effect[data-action="swap"]');
         const own = page.locator('.c7-seat[data-seat="0"] .c7-hand');
         const other = page.locator('.c7-seat[data-seat="3"] .c7-hand');
         const give = own.getByRole("button", { name: "Donner 2", exact: true });
         const receive = other.getByRole("button", { name: /Prendre 12 à/ });
-        await expect(prompt).toContainText("Choisis un de tes numéros");
-        await expect(other.locator("button")).toHaveCount(0);
-        await own.getByRole("button", { name: "Donner 1" }).tap();
+        const instruction = "Sélectionnez deux cartes à échanger, dont une des vôtres.";
+        await expect(prompt).toHaveText(instruction);
+        await expect(other.locator("button")).toHaveCount(2);
+        await expect(own.locator("button")).toHaveCount(6);
         await give.tap();
         await expect(own.locator("[data-exchange-selected]")).toHaveText("2");
+        await expect(own.locator("button")).toHaveCount(1);
+        await expect(other.locator("button")).toHaveCount(2);
         await give.tap();
-        await expect(receive).toHaveCount(0);
-        await give.tap();
-        await expect(prompt).toContainText("Choisis un numéro adverse");
+        await expect(own.locator("button")).toHaveCount(6);
+        await receive.tap();
+        await expect(other.locator("[data-exchange-selected]")).toHaveText("12");
+        await expect(other.locator("button")).toHaveCount(1);
+        await expect(own.locator("button")).toHaveCount(6);
+        await receive.tap();
+        await expect(other.locator("button")).toHaveCount(2);
+        await receive.tap();
+        await expect(prompt).toHaveText(instruction);
         for (const [width, height] of [[360,640], [360,800], [800,360], [360,780]]) {
           await page.setViewportSize({ width, height });
           await expect(receive).toBeInViewport({ ratio: 1 });
           await expect(give).toBeInViewport({ ratio: 1 });
           await page.screenshot({path: info.outputPath("swap-" + height + ".png"), scale: "css"});
         }
-        await receive.tap();
+        await give.tap();
         await expect(page.locator(".c7-hand [data-exchange-selected]")).toHaveCount(2);
         const flights = page.locator('.c7-flight[data-card-animation="swap"]');
         await expect(flights).toHaveCount(2);
@@ -514,7 +526,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
             clearInterval(timer);
             return;
           }
-          const target = table.querySelector<HTMLButtonElement>(".c7-hand:not(:has([aria-pressed=true])) button, .c7-seat:enabled, .c7-erase > div button");
+          const target = table.querySelector<HTMLButtonElement>(".c7-hand button:not([aria-pressed=true]), .c7-seat:enabled");
           const next = table.querySelector<HTMLButtonElement>(".round-results .result-primary");
           const stop = table.querySelectorAll('.c7-seat[data-seat="0"] .c7-hand .c7-card').length >= 3;
           const action = table.querySelector<HTMLButtonElement>(stop ? ".c7-actions .c7-stop" : ".c7-actions .c7-draw");

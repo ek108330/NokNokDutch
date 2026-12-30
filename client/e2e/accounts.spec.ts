@@ -3147,7 +3147,7 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   const result = page.locator(".round-results");
   for (let i=0; i<120 && !await result.isVisible(); i++) {
-    const choice = page.locator(".c7-hand:not(:has([aria-pressed=true])) button, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
+    const choice = page.locator(".c7-hand button:not([aria-pressed=true]), .c7-seat:enabled, .c7-actions button:enabled").first();
     if (await choice.isVisible()) await choice.click();
     await page.waitForTimeout(200);
   }
@@ -3278,7 +3278,7 @@ test("Card7 synchronise une manche hors ligne une seule fois après reconnexion"
   await expect(page.locator(".c7-seat")).toHaveCount(2);
   await page.context().setOffline(true);
   for (let i=0; i<100 && !await page.locator(".round-results").isVisible(); i++) {
-    const action = page.locator(".c7-hand:not(:has([aria-pressed=true])) button, .c7-seat:enabled, .c7-erase > div button, .c7-actions button:enabled").first();
+    const action = page.locator(".c7-hand button:not([aria-pressed=true]), .c7-seat:enabled, .c7-actions button:enabled").first();
     if (await action.isVisible()) await action.click();
     await page.waitForTimeout(200);
   }

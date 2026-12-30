@@ -27,7 +27,7 @@ test("Card7 : le choix du premier numéro de Swap est partagé sans prolonger le
   const actor = seats[decision.seat];
   const other = seats.find(p => p !== actor);
   actor.cards.push({ id:0, kind:"number", value:0 }, { id:1, kind:"half" });
-  other.cards.push({ id:2, kind:"number", value:12 });
+  other.cards.push({ id:2, kind:"number", value:12 }, { id:4, kind:"chance" });
   decision.targetCard = { id:3, kind:"swap" };
   tables.refresh(hub);
   const select = (player, id) => tables.action({ hub, player },
@@ -35,8 +35,14 @@ test("Card7 : le choix du premier numéro de Swap est partagé sans prolonger le
   t.mock.timers.tick(10000);
   select(other, 0);
   select(actor, 1);
+  select(actor, 4);
+  other.status = "stopped";
   select(actor, 2);
   assert.equal(hub.card7.swapSelection, undefined);
+  other.status = "active";
+  select(actor, 2);
+  assert.equal(hub.card7.swapSelection, 2);
+  select(actor, null);
   select(actor, 0);
   assert.equal(hub.card7.swapSelection, 0);
   select(actor, null);
