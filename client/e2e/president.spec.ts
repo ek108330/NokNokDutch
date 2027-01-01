@@ -69,11 +69,42 @@ test("Président privé • accès, table, résultats, échange, reprise et stat
     await expect(cards.first()).toBeVisible();
     await button(page,"Mettre la partie en pause").click();
     await expect(page.locator(".table-pause-panel")).toBeVisible();
+    // Sample a play from the opponent's hand at the top of the two-player table.
+    await page.locator(".pr-flights").evaluate(layer => {
+      const observer = new MutationObserver(() => {
+        const face = layer.firstElementChild as HTMLElement | null;
+        if (!face || face.offsetTop > layer.clientHeight / 3) return;
+        const moves = layer.getAnimations({subtree:true});
+        if (!moves.length) return;
+        observer.disconnect();
+        layer.setAttribute("data-sampled", "true");
+        for (const move of moves) {
+          move.pause();
+          move.currentTime = Number(move.effect!.getTiming().duration) * .45;
+        }
+      });
+      observer.observe(layer, {childList:true});
+    });
     await button(page,"Reprendre la partie").click();
     await expect(page.locator(".table-pause-panel")).toHaveCount(0,{timeout:10000});
     const result = page.locator(".pr-results");
+    let captured = false;
     await expect.poll(async () => {
       if (await result.isVisible()) return true;
+      if (!captured && await page.locator(".pr-flights[data-sampled]").count()) {
+        const moving = page.locator(".pr-flights");
+        const inFlight = await moving.evaluate(layer => {
+          const face = layer.firstElementChild;
+          if (!face) return false;
+          const y = face.getBoundingClientRect().top;
+          const from = layer.getBoundingClientRect().top + (face as HTMLElement).offsetTop;
+          return y - from > 10;
+        });
+        expect(inFlight).toBe(true);
+        await shot("depose");
+        await moving.evaluate(layer => layer.getAnimations({subtree:true}).forEach(move => move.play()));
+        captured = true;
+      }
       await page.evaluate(() => {
         const press = (selector:string) => {
           const btn = document.querySelector<HTMLButtonElement>(selector);
@@ -86,6 +117,7 @@ test("Président privé • accès, table, résultats, échange, reprise et stat
       });
       return false;
     },{timeout:100000,intervals:[180]}).toBe(true);
+    expect(captured).toBe(true);
     await expect(page.locator(".pr-lines li")).toHaveCount(2);
     await expect(button(page,"Manche suivante")).toBeEnabled();
     await expect(page.locator(".pr-medal")).toBeVisible();

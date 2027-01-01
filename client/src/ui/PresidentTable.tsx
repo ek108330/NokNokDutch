@@ -5,6 +5,7 @@ import { closer, joker, legal, moves, rank, ranks, titles, type Play, type Presi
   type PresidentView, type PrivateHand } from "../../../shared/president";
 import { emojis } from "../../../shared/hubSocial.json";
 import { useTableEmojis } from "../network/useTableEmojis";
+import { usePresidentMotion } from "./usePresidentMotion";
 import type { PlayGameSound } from "./useGameAudio";
 import { PresidentUnlock } from "./PresidentProgress";
 import { socket } from "../network/socket";
@@ -24,7 +25,7 @@ type Props = {
 type Send = (action: PresidentAction) => void;
 
 function Face({ card, value }: { card: number; value?: number }) {
-  return <span className="pr-face" data-red={card % 4 < 2} data-wild={joker(card)}>
+  return <span className="pr-face" data-card={card} data-red={card % 4 < 2} data-wild={joker(card)}>
     <b data-ten={rank(card) === 7}>{ranks[value ?? rank(card)] ?? "★"}</b>
     <Crown size={15} strokeWidth={1.4}/>{joker(card) && <small>Joker</small>}
   </span>;
@@ -121,21 +122,18 @@ export function PresidentTable(props: Props) {
     members:hub.players, now:elapsed, enabled:connected && view.phase === "play", send:() => false,
     onShow:() => playSound("emoji") });
   const emoji = reactions.visible.get(playerId);
-  useEffect(() => {
-    if (view.phase === "transfer") playSound("swap");
-    if (view.phase === "play" && view.pile.length) playSound("deal");
-  }, [view.version, view.phase, view.pile.length, playSound]);
-  if (view.phase === "results") return <Results {...props} send={send}/>;
+  const ready = secret?.version === view.version;
+  const { layer, showResults } = usePresidentMotion(view, playerId, ready, connected, playSound);
+  if (showResults) return <Results {...props} send={send}/>;
   const self = view.players.find(p => p.id === playerId)!;
   const seat = view.players.indexOf(self);
   const others = [...view.players.slice(seat+1), ...view.players.slice(0,seat)];
   const name = (id?: string) => hub.players.find(p => p.id === id)?.pseudo ?? "";
   const mine = view.turn === playerId;
   const hand = secret?.cards ?? [];
-  const ready = secret?.version === view.version;
   const paused = !!hub.hostPause || !!hub.manualPause || !connected;
   const transfer = view.transfers.find(t => t.from === playerId);
-  const exchange = view.phase !== "play";
+  const exchange = view.phase === "exchange" || view.phase === "transfer";
   const giving = view.phase === "exchange" && transfer && !transfer.ready;
   const last = view.pile.at(-1);
   const available = mine ? moves(hand, last, view.reversed, view.skipped) : [];
@@ -161,7 +159,7 @@ export function PresidentTable(props: Props) {
     }
     setSelection({ version:view.version, cards });
   };
-  const hint = !connected ? "Reconnexion…" : exchange ?
+  const hint = !connected ? "Reconnexion…" : view.phase === "results" ? "Fin de manche" : exchange ?
     view.phase === "transfer" ? "Échange des cartes" : giving ? "Choisis " + transfer.count + " carte" + (transfer.count > 1 ? "s" : "") + " pour " + name(transfer.to)
       : transfer ? "Tes cartes pour " + name(transfer.to) : "Échanges en cours"
     : !mine ? self.passed ? "Tu as passé" : "Au tour de " + name(view.turn)
@@ -186,7 +184,7 @@ export function PresidentTable(props: Props) {
         <div className="pr-center">
           {exchange ? <><Crown size={28}/><b>Échanges</b>
             {view.transfers.filter(t => (view.players.find(p => p.id === t.from)?.role ?? 2) < 2).map(t => <small key={t.from}>{name(t.from)} ⇄ {name(t.to)} · {t.count}</small>)}</> :
-            last ? <>{view.pile.map((play,i) => <Pile play={play} key={view.version-i}/>)}
+            last ? <>{view.pile.map(play => <Pile play={play} key={play.cards[0]}/>)}
               <b>{last.cards.length} × {ranks[last.value]}</b></> : <>
               {view.closed ? <div className="pr-closed"><Pile play={view.closed}/><small>{name(view.closed.id)} remporte la série</small></div>
                 : <Backs count={4}/>}
@@ -224,6 +222,7 @@ export function PresidentTable(props: Props) {
           </select>}
       </div>
       <Hand cards={hand} disabled={paused || !ready || !(mine || giving)} picked={picked} received={secret?.received} select={select}/>
+      <div className="pr-flights" ref={layer} aria-hidden="true"/>
     </section>
     {(hub.hostPause || hub.manualPause) && <TablePause settings={settings} pauseRemaining={
       hub.manualPause?.resumeAt ? Math.max(0, hub.manualPause.resumeAt - now) : null}

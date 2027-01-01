@@ -96,6 +96,30 @@ test("passage automatique à 3 s, ouverture au plus faible, inactivité décrois
   assert.equal(g.deadline,56001);
   assert.deepEqual(botGift([0,1,2,4,48],1,"expert"),[4]);
 });
+test("un bot attend une seconde entière à chaque tour, même après une clôture ou un saut", () => {
+  const g = table();
+  deal(g, players(2).map(p => ({ ...p, isBot:true })), {}, "easy", 500, n => n-1);
+  g.seats[0].hand = [48,49,50];
+  assert.equal(g.deadline,1500);
+  assert.equal(expire(g,1499),false);
+  assert.ok(expire(g,1500));
+  assert.equal(g.closed.value,12);
+  assert.equal(g.turn,0);
+  assert.equal(g.deadline,2500);
+  assert.equal(expire(g,2499),false);
+  assert.ok(expire(g,2500));
+  const h = start([0,8],[1,4]);
+  h.seats[0].isBot = true;
+  play(h,[0]);
+  play(h,[1]);
+  assert.ok(h.skipped);
+  assert.equal(h.deadline,1002);
+  assert.equal(expire(h,1001),false);
+  assert.ok(expire(h,1002));
+  assert.equal(h.turn,1);
+  assert.equal(h.deadline,31002);
+});
+
 test("manches complètes de 2 à 6 bots, sans blocage, toutes variantes", () => {
   for (const difficulty of ["beginner","easy","standard-v2","expert"]) for (let n=2; n<=6; n++) {
     const g = table();

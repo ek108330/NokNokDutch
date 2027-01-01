@@ -1,6 +1,8 @@
 const { randomInt } = require("node:crypto");
 const { closer, giftValue, joker, legal, moves, ordered, rank, roleAt, strength } = require("../shared/president.ts");
 
+const BOT_TURN_MS = 1000;
+
 function shuffle(items, random) {
   for (let i = items.length - 1; i > 0; i--) {
     const j = random(i + 1);
@@ -77,7 +79,7 @@ function arm(g, now) {
   else if (g.phase === "play") {
     const p = g.seats[g.turn];
     const seconds = [30, 20, 10, 5][g.idle.get(p.id) ?? 0];
-    const delay = p.isBot ? 950 : g.skipped ? 5000 : !choices(g).length ? 3000 : seconds * 1000;
+    const delay = p.isBot ? BOT_TURN_MS : g.skipped ? 5000 : !choices(g).length ? 3000 : seconds * 1000;
     g.deadline = now + delay;
   }
 }
