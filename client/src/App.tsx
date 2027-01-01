@@ -21,6 +21,7 @@ import { games, useGameSelection, selectedGame } from "./config/games";
 import { BookOpen, Plus, Settings, X } from "lucide-react";
 import "./App.css";
 import { socket, connectToServer, disconnectFromServer } from "./network/socket";
+import { useAndroidUpdate } from "./network/useAndroidUpdate";
 import { useHubDirectory } from "./network/useHubDirectory";
 import { useHubPeers } from "./network/useHubPeers";
 import { useHostTransfer } from "./network/useHostTransfer";
@@ -166,6 +167,7 @@ function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineModePending, setOfflineModePending] = useState(false);
   const [offlineTable, setOfflineTable] = useState<OfflineTable>();
+  const [offlineTableChecked, setOfflineTableChecked] = useState(false);
   const [dutchSnapshot, setDutchSnapshot] = useState<SavedMatch>();
   const claimed = useRef(false);
   const exitArchive = useRef<string>(undefined);
@@ -275,11 +277,15 @@ function App() {
     currentHub && !currentHub.gameStarted && currentHub.hostId === playerId && networkReady ? changeHubGame : undefined);
   const card7 = (currentHub?.gameId ?? offlineTable?.hub.gameId ?? game.id) === "card7";
 
+  useAndroidUpdate(isAndroid && onlineSignal && networkReady,
+    offlineTableChecked && !offlineTable && !offlineMode && !offlineModePending && !currentHub && !session &&
+    !pendingAdmission && !recap && ["/", "/recompenses", "/mes-stats", "/mes-parties", "/joueurs"].includes(path));
+
   useEffect(() => {
     let active = true;
     void readOfflineTable().then((table) => {
       if (active && table) setOfflineTable((opened) => opened ?? table);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { if (active) setOfflineTableChecked(true); });
     const connection = () => {
       setOnlineSignal(deviceOnline());
       if ("noknokDutchNativeOnline" in window) setIsAndroid(true);

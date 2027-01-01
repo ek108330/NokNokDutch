@@ -110,6 +110,7 @@ if (process.env.SERVE_CLIENT === "1") {
       const directory = path.dirname(file);
       if (path.extname(file) === ".html") {
         response.setHeader("Cache-Control", "no-store");
+        if (buildRevision) response.setHeader("X-Cardz-Revision", buildRevision);
       } else if (directory === assetDirectory && /-[\w-]{8}\.[a-z0-9]+$/i.test(path.basename(file))) {
         response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       } else if (directory === audioDirectory && path.extname(file) === ".mp3") {
