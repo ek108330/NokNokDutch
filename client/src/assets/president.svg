@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 165">
+  <defs><linearGradient id="gold" x2="0" y2="100%"><stop stop-color="#fff5c3"/><stop offset=".68" stop-color="#f8c56d"/><stop offset="1" stop-color="#c88a3d"/></linearGradient></defs>
+  <g stroke="#400e20" fill="url(#gold)" stroke-width="4" stroke-linejoin="round">
+    <path d="M197 21l22 16 21-30 21 30 22-16-9 40h-68zM206 64h68v7h-68z"/>
+    <text x="240" y="139" text-anchor="middle" font-family="Georgia,serif" font-size="80" font-weight="bold" paint-order="stroke">Président</text>
+  </g>
+  <path d="M235 43l5-9 5 9-5 9z" fill="#9e2642"/><path d="M24 57h154m124 0h154M38 156h404" stroke="#f3c477" stroke-width="2"/>
+</svg>

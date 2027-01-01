@@ -1,6 +1,7 @@
 const { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } = require("node:crypto");
 const { promisify } = require("node:util");
 const { guestNameInUse, withPlayerName } = require("./hubManager");
+const { allowed: presidentAllowed } = require("./president");
 const { ensureAvatar, isAvatarModerator, mountPixelAvatars, publicAvatar, readAvatar } = require("./pixelAvatars");
 const { handle: handleRules, password: passwordRules } = require("../shared/accountRules.json");
 const { sessionLengthMs: sessionLength, helpForNewAccountMs } = require("../shared/accountTiming.json");
@@ -34,6 +35,7 @@ const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 function mountAccounts(app, io, db, acceptsOrigin, guestReserved = () => false, onProfileChange = () => {},
   canPlayTournament = () => false, tournamentPublicAt, pilot = {}) {
   const sessionAccount = (account) => account && { ...account, ...(canPlayTournament(account.id) && { tournaments: true }),
+    ...(presidentAllowed(account) && { presidentAccess: true }),
     ...(pilot.mayIssue?.(account) && { tournamentPilotAccess: true }), ...(isAvatarModerator(account.id) && { avatarModerator: true }) };
   const secure = Boolean(process.env.RENDER_EXTERNAL_URL || process.env.NODE_ENV === "production");
   const cookieOptions = { httpOnly: true, secure, sameSite: "strict", path: "/" };

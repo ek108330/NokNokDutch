@@ -3366,7 +3366,7 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
 test("Card7 affiche les quinze médaillons et leurs sept paliers", async ({browser, baseURL},info) => {
   const page = await browser.newPage({ baseURL, viewport: {width:360,height:780}, deviceScaleFactor:3, hasTouch:true });
   try {
-    await signIn(page,"Kevin",true);
+    await signIn(page,"KevinSept",true);
     await page.route("**/api/card7/profile", route => route.fulfill({ json: {
       measured: 0, stats: { rounds:217, roundWins:67, points:3527, stops:78, last:31, four:41, combos:1,
         doubles:2, forcedSeven:2, survived:17 },

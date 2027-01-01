@@ -17,7 +17,6 @@ async function register(page: Page, pseudo: string, screenshot?: string) {
   await page.goto("/compte/inscription");
   await page.getByLabel("Pseudo", { exact: true }).fill(pseudo);
   await page.getByLabel("Mot de passe", { exact: true }).fill("essai");
-  await page.getByRole("button", { name: "Changer d’icône" }).click();
   if (screenshot) await page.screenshot({ path: screenshot });
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(name(page)).toHaveText(pseudo);
@@ -156,7 +155,10 @@ for (const game of ["dutch", "card7"]) {
 
 test("un nouveau compte affiche H-24 et aucun rang dans le classement", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await register(page, "JoueurProtege", testInfo.outputPath("inscription-icone-mobile.png"));
+  await register(page, "JoueurProtege", testInfo.outputPath("inscription-mobile.png"));
+  await page.getByRole("button", { name: "Jeux", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Président" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Fermer les jeux" }).click();
   await page.getByRole("button", { name: "Classement", exact: true }).click();
   const table = page.getByRole("table", { name: "Classement des joueurs" });
   const row = table.getByRole("row").filter({ has: page.getByRole("link", { name: "JoueurProtege", exact: true }) });

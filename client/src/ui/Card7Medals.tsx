@@ -8,7 +8,7 @@ import "./Card7Medals.css";
 
 const thousand = [1, 5, 25, 100, 250, 500, 1000];
 const hundred = [1, 3, 5, 10, 25, 50, 100];
-type Medal = [string, string, LucideIcon, number[], string];
+export type Medal = [string, string, LucideIcon, number[], string];
 const game: Medal[] = [
   ["rounds", "Infatigable", Footprints, [1, 10, 50, 250, 1000, 5000, 10000], "Joue des manches"],
   ["roundWins", "Dominateur", Crown, thousand, "Remporte des manches"],
@@ -53,6 +53,12 @@ function Medallion({ Icon, tier, threshold, locked }: {
 }
 
 export default function Card7Medals({ stats, measured }: { stats: Record<string, number>; measured: number }) {
+  return <MedalGroups stats={stats} measured={measured} groupsData={[{ title: "Jeu", items: game }, { title: "Chance", items: luck }]}/>;
+}
+
+export function MedalGroups({ stats, measured, groupsData }: {
+  stats: Record<string, number>; measured: number; groupsData: { title: string; items: Medal[] }[];
+}) {
   const [selected, setSelected] = useState<string>();
   const detailId = useId();
   function collection([icon, name, Icon, thresholds, description]: Medal) {
@@ -63,7 +69,7 @@ export default function Card7Medals({ stats, measured }: { stats: Record<string,
       renderCard: (tier: number, locked: boolean) => <Medallion Icon={Icon} tier={tier} locked={locked}
         threshold={unknown && selected !== icon ? undefined : thresholds[tier]} /> };
   }
-  const groups = [{ title: "Jeu", items: game.map(collection) }, { title: "Chance", items: luck.map(collection) }];
+  const groups = groupsData.map(({ title, items }) => ({ title, items: items.map(collection) }));
   const all = groups.flatMap(group => group.items);
   const expanded = all.find(item => item.icon === selected);
   const subtotal = (items: typeof all) => items.reduce((sum, item) => sum + item.badges.length, 0);

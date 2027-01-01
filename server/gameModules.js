@@ -19,6 +19,12 @@ const gameModules = new Map(catalog.map(({ id }) => {
   return [id, modules[id]];
 }));
 
+// Private pilot, deliberately absent from the public catalogue.
+gameModules.set("president", {
+  defaults: () => ({ ...modules.dutch.defaults(), endThreshold: null, seconds: 30, isPrivate: true,
+    presidentOptions: { exchanges: true, jokers: false, doubleDeck: false } }),
+});
+
 function canChangeGame({ hub, player }, request, registry) {
   if (!player.isHost || !player.connected || hub.tournamentId || hub.hostPause || hub.countdownAt || hub.restartAt ||
       hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||

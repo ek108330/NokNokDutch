@@ -1,8 +1,9 @@
 import { useId, type RefObject } from "react";
 import { X } from "lucide-react";
-import { games } from "../config/games";
+import { games as defaults } from "../config/games";
 
-export default function HomeGames({ dialog, selected, onSelect }: {
+export default function HomeGames({ games = defaults, dialog, selected, onSelect }: {
+  games?: typeof defaults;
   dialog: RefObject<HTMLDialogElement | null>;
   selected: string;
   onSelect: (id: string) => void;

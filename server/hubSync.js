@@ -38,7 +38,7 @@ function createHubSync(io) {
     }
     if (enabled !== true || findPlayerHub(socket.id)) return;
     socket.join(directoryRoom);
-    socket.emit("hubs:snapshot", { version, hubs: [...published.values()].map(({ listing }) => listing) }, Date.now());
+    socket.emit("hubs:snapshot", { version, hubs: [...published.values()].flatMap(({ listing }) => listing ? [listing] : []) }, Date.now());
   }
 
   function watchPreview(socket, id) {
@@ -64,7 +64,7 @@ function createHubSync(io) {
     for (const hub of listHubs()) {
       const previous = published.get(hub.id);
       const view = getPublicHub(hub);
-      const summary = listing(hub, view.status);
+      const summary = hub.gameId === "president" ? null : listing(hub, view.status);
       const summaryKey = JSON.stringify(summary);
       const viewKey = JSON.stringify(view);
       const ids = new Set(hub.players.map(({ socketId }) => socketId).filter(Boolean));
@@ -93,12 +93,13 @@ function createHubSync(io) {
         if (previewKey !== previous?.previewKey) io.to(room).emit("hub:preview", { id: hub.id, hub: info });
         if (!info) io.in(room).socketsLeave(room);
       }
-      if (summaryKey !== previous?.summaryKey) updates.push(summary);
+      if (summary && summaryKey !== previous?.summaryKey) updates.push(summary);
+      if (!summary && previous?.listing) removed.push(hub.id);
       next.set(hub.id, { listing: summary, summaryKey, viewKey, ids, hostId: hub.hostId, queueKey, previewKey });
     }
     for (const [id, entry] of published) {
       if (next.has(id)) continue;
-      removed.push(id);
+      if (entry.listing) removed.push(id);
       if (entry.ids.size) io.to([...entry.ids]).emit("hub:closed", { hubId: id, deleted: true });
       const room = previewRoom(id);
       io.to(room).emit("hub:preview", { id, hub: null });

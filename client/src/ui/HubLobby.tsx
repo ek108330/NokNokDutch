@@ -1,3 +1,4 @@
+import { PresidentOptions } from "./PresidentOptions";
 import { SoloLaunch } from "./TableActions";
 import { durations, goals } from "../../../shared/card7/view";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
@@ -116,6 +117,7 @@ function AdmissionQueue({ requests, connected, onDecision }: {
 
 export default function HubLobby({ hub, playerId, connected, awaitingPeers, usingRelay, offline, isHost, canStart, navigate, friendDirectory,
   onSeconds, onStart, onAddBot, onLeave, onUpdate, onCycleBotDifficulty, onRemove, onDecision }: Props) {
+  const president = hub.gameId === "president";
   const card7 = hub.gameId === "card7";
   const theme = usePersonalTheme();
   const playerActionsTitle = useId();
@@ -147,16 +149,17 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
     <section className="home-panel lobby-panel" aria-labelledby="lobby-title">
       <header className="lobby-heading">
         <h1 id="lobby-title">{hub.name}</h1>
-        {card7 && !settingsDisabled && <ManageTableButton lobby management={{ members: hub.players,
+        {(president || card7) && !settingsDisabled && <ManageTableButton lobby management={{ members: hub.players,
           botDifficulty: hub.botDifficulty, onRemove, onAddBot: hub.players.length < hub.maxPlayers ? onAddBot : undefined }} />}
-        <button type="button" className="lobby-ranking-mode" disabled={(card7 && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
+        {president ? <span className="pr-private">Privé</span> : <button type="button" className="lobby-ranking-mode" disabled={(card7 && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
           title={card7 && hub.isUnranked ? "Entraînement sans effet sur le RN" : undefined}
           aria-pressed={!!hub.isUnranked} aria-label={hub.isUnranked ? "Mode de classement : Non classé" : "Mode de classement : Classé"}
           onClick={() => onUpdate(hub.variants, hub.endThreshold, { isUnranked: !hub.isUnranked })}>
           {hub.isUnranked ? "Non classé" : "Classé"}
-        </button>
+        </button>}
       </header>
       <fieldset className="hub-settings" aria-label="Paramètres de la partie">
+        {president ? <PresidentOptions hub={hub} disabled={settingsDisabled} /> : <>
         <EndThresholdSetting thresholds={card7 ? goals : undefined} value={hub.endThreshold} disabled={settingsDisabled}
           onChange={(endThreshold) => onUpdate(hub.variants, endThreshold)} />
         <div className="variant-grid lobby-choice-row">
@@ -178,6 +181,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
           <button type="button" className="result-options-toggle" aria-expanded={optionsOpen} aria-controls={optionsId}
             onClick={() => setOptionsOpen((open) => !open)}>Options</button>
         </div>
+        </>}
       </fieldset>
       <div className="lobby-body">
         <div className="lobby-roster">
@@ -201,7 +205,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
                       accountId={player.accountId} navigate={navigate}>{name}</ProfileLink>
                     : <button className="lobby-player-name player-tile-action" type="button" title={name} aria-haspopup="dialog"
                       onClick={() => setSelection({ id: player.id, mode: "profile" })}>{name}</button>}
-                  {!card7 && <TournamentMedal accountId={player.accountId} />}
+                  {!president && !card7 && <TournamentMedal accountId={player.accountId} />}
                   {player.isHost && <Crown className="player-host" size={14} role="img" aria-label="Hôte"><title>Hôte</title></Crown>}
                   {isHost && !player.isHost && <button className="lobby-player-manage player-tile-control" type="button"
                     aria-label={`Gérer ${name}`} title={`Gérer ${name}`} aria-haspopup="dialog" disabled={!connected}
@@ -216,7 +220,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
             })}
           </ul>
         </div>
-        {!offline && hub.isPrivate && <AdmissionQueue requests={hub.joinRequests ?? []} connected={connected}
+        {!president && !offline && hub.isPrivate && <AdmissionQueue requests={hub.joinRequests ?? []} connected={connected}
           onDecision={isHost ? onDecision : undefined} />}
         {!offline && <LobbyChat key={hub.id} hubId={hub.id} connected={connected} playerId={playerId} players={hub.players} />}
       </div>

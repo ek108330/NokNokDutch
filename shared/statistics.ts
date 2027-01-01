@@ -51,7 +51,7 @@ export type SavedMatch = MatchStats & { id: string; startedAt: number; endedAt: 
 export type DirectoryPlayer = { id: string; name: string; matches: number; rating: number;
   rounds: number; ratingWeekStart: number | null; roundWinRate: number; avatarStyle: number | null; ratingAt?: number | null };
 
-export type Account = { id: string; handle: string; name: string; avatarStyle?: number; pixelAvatar?: PixelAvatar; registeredAt?: number; helpUntil?: number; tournaments?: true; tournamentPilotAccess?: true; avatarModerator?: true };
+export type Account = { id: string; handle: string; name: string; avatarStyle?: number; pixelAvatar?: PixelAvatar; registeredAt?: number; helpUntil?: number; tournaments?: true; tournamentPilotAccess?: true; presidentAccess?: true; avatarModerator?: true };
 
 export type Profile = {
   id: string;

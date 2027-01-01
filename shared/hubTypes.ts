@@ -35,6 +35,8 @@ export type Hub = {
   reservedMembers?: HubPlayer[];
   countdownAt?: number;
   nextEndThreshold?: number | null;
+  president?: import("./president").PresidentView;
+  presidentOptions?: import("./president").PresidentOptions;
   card7?: import('./card7/view').Card7View;
   id: string;
   tracked?: true;

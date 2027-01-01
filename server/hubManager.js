@@ -87,6 +87,7 @@ function rememberBots(hub) {
 }
 
 function hasRoomForFriend(hub) {
+  if (hub.gameId === "president") return false;
   return hub.players.filter(({ isBot }) => !isBot).length < hub.maxPlayers;
 }
 
@@ -113,17 +114,19 @@ function toggleRoundOption(socketId, request) {
       hub.gameNumber !== request.gameNumber ||
       hub.countdownAt || hub.restartAt || hub.startingRound !== undefined || typeof request.option !== "string" || !Object.hasOwn(optionLabels, request.option)) return false;
   const { option } = request;
+  if (hub.gameId === "president" && option !== "botDifficulty") return false;
+  const levels = hub.gameId === "president" ? botLevels.filter(level => level !== "standard") : botLevels;
   if (!hub.gameStarted) {
     if (option !== "botDifficulty" || request.roundNumber !== undefined) return false;
-    const level = botLevels.indexOf(hub.botDifficulty ?? DEFAULT_BOT_DIFFICULTY);
-    hub.botDifficulty = botLevels[(level + 1) % botLevels.length];
+    const level = levels.indexOf(hub.botDifficulty ?? DEFAULT_BOT_DIFFICULTY);
+    hub.botDifficulty = levels[(level + 1) % levels.length];
     return true;
   }
   if (hub.resultsRound === undefined || hub.resultsRound !== request.roundNumber) return false;
   if (hub.gameId === "card7" && option === "isUnranked" && !hub.tracked) return false;
   if (option === "botDifficulty") {
-    const level = botLevels.indexOf(hub.nextOptions?.botDifficulty ?? hub.botDifficulty ?? LEGACY_DEFAULT_BOT_DIFFICULTY);
-    hub.nextOptions = { ...hub.nextOptions, botDifficulty: botLevels[(level + 1) % botLevels.length] };
+    const level = levels.indexOf(hub.nextOptions?.botDifficulty ?? hub.botDifficulty ?? LEGACY_DEFAULT_BOT_DIFFICULTY);
+    hub.nextOptions = { ...hub.nextOptions, botDifficulty: levels[(level + 1) % levels.length] };
     return true;
   }
   const enabled = !(hub.nextOptions?.[option] ?? hub[option]);
@@ -336,7 +339,7 @@ function membership(hub, player) {
 }
 
 function getAllHubs() {
-  return Array.from(hubs.values(), (hub) => hub.isPrivate ? {
+  return [...hubs.values()].filter(hub => hub.gameId !== "president").map((hub) => hub.isPrivate ? {
     gameId: hub.gameId, id: hub.id, name: hub.name, creatorAvatar: hub.creatorAvatar, isPrivate: true, isFriendsOnly: hub.isFriendsOnly,
     gameStarted: hub.gameStarted, gameFinished: hub.gameFinished, isUnranked: hub.isUnranked,
     players: [], status: getHubStatus(hub),
@@ -460,7 +463,7 @@ function hubName(pseudo, current) {
 
 function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, rating, identity = {}) {
   const gameId = identity.gameId === undefined ? "dutch" : identity.gameId;
-  if (!gameModules.has(gameId)) return null;
+  if (!gameModules.has(gameId) || (gameId === "president" && (!accountId || !identity.presidentAccess))) return null;
   const local = identity.localHub;
   if (findPlayerHub(socketId) || local && hubs.has(local.id) || !accountId && guestNameInUse(pseudo)) return null;
   const host = newPlayer(socketId, pseudo, true, accountId, avatarStyle);
@@ -524,6 +527,7 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
   if (existing) return existing.hub.id === hubId ? membership(existing.hub, existing.player) : null;
 
   const hub = hubs.get(hubId);
+  if (hub?.gameId === "president") return null;
   if (hub?.gameId === "card7" && hub.gameFinished) return null;
   const returning = hub && (returningPlayer(hub, { id: accountId, pseudo }, token) ??
     (!accountId && identity.guestId ? [...(departedPlayers.get(hub)?.values() ?? [])]
@@ -572,8 +576,16 @@ function undoJoiningSeat(hub, playerId, replacedBot, botIndex, returning = false
 
 function updateHubSettings(socketId, settings) {
   const current = findPlayerHub(socketId);
-  if (!current?.player.isHost || current.hub.gameStarted || current.hub.countdownAt) return null;
+  if (!current?.player.isHost || current.hub.countdownAt) return null;
   const { hub } = current;
+  if (hub.gameId === "president") {
+    if (hub.gameStarted && (!hub.resultsRound || hub.gameFinished) || !settings?.presidentOptions) return null;
+    const { exchanges, jokers, doubleDeck } = settings.presidentOptions;
+    if (![exchanges, jokers, doubleDeck].every(value => typeof value === "boolean")) return null;
+    hub.presidentOptions = { exchanges, jokers, doubleDeck };
+    return getPublicHub(hub);
+  }
+  if (hub.gameStarted) return null;
   const threshold = settings?.endThreshold;
   if (hub.gameId === "card7") {
     if (!card7Goals.includes(threshold)) return null;
@@ -603,7 +615,7 @@ function addHubBot(socketId, hubId, namedProfiles = false) {
   if (!current?.player.isHost || current.hub.id !== hubId || current.hub.countdownAt ||
       current.hub.hostPause || current.hub.restartAt || current.hub.startingRound) return false;
   const { hub } = current;
-  if (hub.gameId === "card7" && hub.gameStarted && hub.resultsRound === undefined) return false;
+  if (["card7", "president"].includes(hub.gameId) && hub.gameStarted && hub.resultsRound === undefined) return false;
   if (hub.players.length >= hub.maxPlayers) return false;
   seatHubBot(hub, createHubBot(hub, namedProfiles));
   return true;
@@ -659,6 +671,7 @@ function removeHubGuest(socketId, hubId, playerId, visit = 1, force = false) {
   const current = findPlayerHub(socketId);
   if (!current?.player.isHost || current.hub.id !== hubId || !current.player.connected) return null;
   const { hub } = current;
+  if (hub.gameId === "president" && (hub.countdownAt || hub.gameStarted && !hub.resultsRound)) return null;
   const guest = hub.players.find(p => p.id === playerId && !p.isHost && (p.visit ?? 1) === visit);
   if (!guest) return null;
   const routes = [];
@@ -824,7 +837,7 @@ function changeHubGame(hub, gameId, defaults) {
   const common = { botDifficulty: hub.botDifficulty ?? defaults.botDifficulty, isUnranked: gameId === "card7" && !hub.tracked || !!hub.isUnranked };
   for (const map of [departedPlayers, publishedVariantRounds, roundSeats, botParticipants, botDifficultyHistory,
     roundBotConfigurations, lastPlayedBotRound]) map.delete(hub);
-  for (const key of ["seconds", "card7", "roundMembers", "reservedMembers", "countdownAt", "manualPause", "roundRating", "resultsRound", "startingRound", "restartAt",
+  for (const key of ["seconds", "card7", "president", "presidentOptions", "roundMembers", "reservedMembers", "countdownAt", "manualPause", "roundRating", "resultsRound", "startingRound", "restartAt",
     "restartVariants", "nextEndThreshold", "nextOptions", "initialCardCounts", "memorizationEndsAt", "gameUiVersion",
     "isUnranked", "isAnonymous", "variants", "botDifficulty", "endThreshold"]) delete hub[key];
   for (const player of hub.players) {
@@ -833,6 +846,11 @@ function changeHubGame(hub, gameId, defaults) {
   }
   hub.gameNumber++;
   hub.clockVersion++;
+  if (gameId === "president") {
+    delete hub.isFriendsOnly;
+    common.isUnranked = true;
+    if (common.botDifficulty === "standard") common.botDifficulty = "expert";
+  }
   Object.assign(hub, defaults, common, { gameId, gameStarted: false, gameFinished: false });
 }
 
@@ -874,7 +892,7 @@ function canRestartHubGame(socketId, request) {
   const current = findPlayerHub(socketId);
   if (!current?.player.isHost || current.hub.id !== request?.hubId) return false;
   const { hub } = current;
-  if (hub.gameId === 'card7' || !hub.gameFinished || hub.hostPause || hub.gameNumber !== request.gameNumber || hub.players.some(({ waitingForBot }) => waitingForBot) ||
+  if (["card7", "president"].includes(hub.gameId) || !hub.gameFinished || hub.hostPause || hub.gameNumber !== request.gameNumber || hub.players.some(({ waitingForBot }) => waitingForBot) ||
       !canDeal(hub.players)) return false;
 
   const endThreshold = request.endThreshold === undefined ? hub.endThreshold : request.endThreshold;
