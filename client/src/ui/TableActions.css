@@ -16,7 +16,32 @@
   font: 600 .9rem/1.35 system-ui;
   box-shadow: 0 6px 24px #0005;
 }
-.friend-alerts > div {
+.friend-alerts {
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
+}
+@media (max-width: 760px), (max-width: 960px) and (max-height: 520px), (pointer: coarse) {
+  .friend-alerts {
+    --top: var(--native-safe-top, env(safe-area-inset-top));
+    --right: var(--native-safe-right, env(safe-area-inset-right));
+    --bottom: var(--native-safe-bottom, env(safe-area-inset-bottom));
+    --left: var(--native-safe-left, env(safe-area-inset-left));
+    inset: var(--top) var(--right) var(--bottom) var(--left);
+    height: fit-content;
+    max-height: min(50dvh, 360px, 100dvh - var(--top) - var(--bottom) - 136px);
+    max-width: calc(100vw - var(--left) - var(--right) - 16px);
+  }
+}
+.friend-alerts header {
+  display: grid;
+  grid-template-columns: 42px 1fr 42px;
+  align-items: center;
+  flex: none;
+}
+.friend-alerts strong { grid-column: 2; text-align: center; }
+.friend-alert-list { overflow-y: auto; overscroll-behavior: contain; }
+.friend-alert-list > div {
   display: grid;
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) repeat(3, 42px);
@@ -32,10 +57,16 @@
   color: white;
   border: 0;
   border-radius: 12px;
-  background: #127348;
+  cursor: pointer;
 }
-.friend-alerts button:nth-of-type(2) { background: #b52e35; }
-.friend-alerts button:last-of-type { background: #f5a441; color: #332009; }
+.friend-alerts header button {
+  border: 1px solid var(--tile-border, #91bca6);
+  color: var(--tile-ink);
+  background: var(--tile-background);
+}
+.friend-alert-list button { background: #127348; }
+.friend-alert-list button:nth-of-type(2) { background: #b52e35; }
+.friend-alert-list button:last-of-type { background: #f5a441; color: #332009; }
 .friend-confirmed {
   inset: max(14px, env(safe-area-inset-top)) 0 auto;
   text-align: center;

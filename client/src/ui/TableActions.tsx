@@ -92,18 +92,28 @@ export function FriendAlerts({ directory, blocked, owner }: { directory?: Friend
   }
   if (blocked) return null;
   const rows = directory?.incoming.filter(p => !later.includes(p.id)) ?? [];
+  function answerLater(ids: string[]) {
+    setError("");
+    defer(previous => [...previous, ...ids]);
+  }
   return <>
     {messages.length > 0 && <div className="friend-confirmed" role="status">Vous êtes maintenant ami avec {messages[0]}.</div>}
     {!!rows.length && <aside className="friend-alerts" aria-label="Demandes d’amitié">
-      <strong>Demandes d’amitié</strong>
-      {rows.map(p => <div key={p.id}>
-        <PlayerAvatar id={p.id} name={p.name} accountId={p.id} mini />
-        <span>{p.name}</span>
-        <button type="button" disabled={pending.includes(p.id)} aria-label={`Accepter la demande de ${p.name}`} onClick={() => reply(p.id, true)}><Check /></button>
-        <button type="button" disabled={pending.includes(p.id)} aria-label={`Refuser la demande de ${p.name}`} onClick={() => reply(p.id, false)}><X /></button>
-        <button type="button" disabled={pending.includes(p.id)} aria-label={`Répondre plus tard à ${p.name}`} onClick={() => defer(ids => [...ids, p.id])}><Pause /></button>
-      </div>)}
-      {error && <p role="alert">{error}</p>}
+      <header>
+        <strong>Demandes d’amitié</strong>
+        <button type="button" aria-label="Fermer et répondre plus tard" title="Fermer et répondre plus tard"
+          disabled={pending.length > 0} onClick={() => answerLater(rows.map(p => p.id))}><X size={21} /></button>
+      </header>
+      <div className="friend-alert-list">
+        {rows.map(p => <div key={p.id}>
+          <PlayerAvatar id={p.id} name={p.name} accountId={p.id} mini />
+          <span>{p.name}</span>
+          <button type="button" disabled={pending.includes(p.id)} aria-label={`Accepter la demande de ${p.name}`} onClick={() => reply(p.id, true)}><Check /></button>
+          <button type="button" disabled={pending.includes(p.id)} aria-label={`Refuser la demande de ${p.name}`} onClick={() => reply(p.id, false)}><X /></button>
+          <button type="button" disabled={pending.includes(p.id)} aria-label={`Répondre plus tard à ${p.name}`} onClick={() => answerLater([p.id])}><Pause /></button>
+        </div>)}
+        {error && <p role="alert">{error}</p>}
+      </div>
     </aside>}
   </>;
 }

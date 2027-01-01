@@ -425,6 +425,54 @@ test("les demandes attendent les résultats Card7 et une ancienne ligne ne perme
   } finally { await Promise.all([host,guest,spectator].map(p => p.close())); }
 });
 
+test("les demandes centrées laissent les raccourcis accessibles et la fermeture reporte toutes les réponses", async ({ browser, baseURL }, info) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 360, height: 640 }, deviceScaleFactor: 3, hasTouch: true });
+  const server = "http://127.0.0.1:15301";
+  try {
+    await signIn(page, "AlicePause", true);
+    const id = (await (await page.request.get(server + "/api/session")).json()).account.id;
+    const send = async (handle: string) => {
+      const sender = await request.newContext({ baseURL: server, extraHTTPHeaders: { Origin: baseURL! } });
+      try {
+        expect((await sender.post("/api/accounts", { data: { handle, password } })).ok()).toBe(true);
+        expect((await sender.post("/api/friends/" + id, { data: { action: "request" } })).ok()).toBe(true);
+      } finally { await sender.dispose(); }
+    };
+    for (const handle of ["BrunoPause", "ClaraPause", "DavidPause"]) await send(handle);
+    const popup = page.locator(".friend-alerts");
+    const close = popup.getByRole("button", { name: "Fermer et répondre plus tard" });
+    await expect(popup.getByRole("button", { name: /^Répondre plus tard à/ })).toHaveCount(3);
+    const shortcuts = page.locator(".home-stats button");
+    await expect(shortcuts).toHaveCount(4);
+    for (const [width, height] of [[360, 640], [360, 780], [800, 360], [360, 800]]) {
+      await page.setViewportSize({width, height});
+      const box = (await popup.boundingBox())!;
+      expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(1);
+      expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(1);
+      for (const button of await shortcuts.all()) await button.tap({trial: true, timeout: 2000});
+      await page.screenshot({path: info.outputPath(`demandes-${width}x${height}.png`), scale: "css"});
+    }
+    await page.addStyleTag({ content: ":root { --native-safe-top: 40px; --native-safe-bottom: 20px; }" });
+    const safeBox = (await popup.boundingBox())!;
+    expect(Math.abs(safeBox.y + safeBox.height / 2 - 410)).toBeLessThan(1);
+    await page.getByRole("button", { name: "Jeux", exact: true }).tap();
+    await page.getByRole("button", { name: "Card7", exact: true }).tap();
+    await expect(popup).toHaveCSS("background-color", "rgb(9, 31, 56)");
+    await close.tap();
+    await expect(popup).toHaveCount(0);
+    await page.reload();
+    await page.getByRole("button", { name: "3 demandes d’amitié" }).tap();
+    await expect(page.locator(".friend-requests li")).toHaveCount(3);
+    await expect(popup).toHaveCount(0);
+    await page.getByRole("button", { name: "Fermer les demandes d’amitié" }).tap();
+    await send("EmmaPause");
+    await expect(popup).toContainText("EmmaPause");
+    await expect(popup.getByRole("button", { name: /^Répondre plus tard à/ })).toHaveCount(1);
+    await close.tap();
+    await expect(popup).toHaveCount(0);
+  } finally { await page.close(); }
+});
+
 test("les demandes multiples, croisées et la reprise sur un second appareil restent uniques", async ({ browser, baseURL }, info) => {
   test.setTimeout(90000);
   const pages: Page[] = [];
@@ -459,6 +507,10 @@ test("les demandes multiples, croisées et la reprise sur un second appareil res
     await request(benoit, clara);
     await expect(clara.locator(".friend-alerts")).toHaveCSS("background-color", "rgb(9, 31, 56)");
     await clara.screenshot({path: info.outputPath("demandes-card7.png"), scale:"css"});
+    await clara.setViewportSize({ width: 1280, height: 800 });
+    const desktop = (await clara.locator(".friend-alerts").boundingBox())!;
+    expect(desktop.y + desktop.height).toBeGreaterThan(760);
+    await clara.screenshot({path: info.outputPath("demandes-bureau.png"), scale:"css"});
     await clara.locator(".friend-alerts").getByRole("button", {name:"Refuser la demande de BenoitLiens"}).click();
     await expect(clara.locator(".friend-alerts")).toHaveCount(0);
     await expect(alerts).toHaveCount(0);
