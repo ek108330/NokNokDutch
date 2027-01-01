@@ -57,30 +57,51 @@ test("Card7 : le choix du premier numéro de Swap est partagé sans prolonger le
   tables.drop(hub);
 });
 
-test("Card7 : un joueur absent passe automatiquement à son délai et conserve sa place à la manche suivante", t => {
+test("Reynaldo finit sa manche puis garde son cumul et sa réservation pendant trois distributions", t => {
   t.mock.timers.enable({ apis:["Date","setTimeout"], now:1000 });
-  const players = ["Kevin","Renaldo"].map(id => ({ id, connected:true }));
-  const hub = { id:"retour", players, gameNumber:1, seconds:15 };
+  const players = ["Kevin","Reynaldo","Lou"].map(id => ({ id, connected:true, isHost:id === "Kevin" }));
+  const hub = { id:"retour", players, gameNumber:1, seconds:15, endThreshold:1000, hostId:"Kevin" };
   const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
   tables.begin(hub);
-  const absent = players.find(p => p.id === hub.card7.players[hub.card7.decision.seat].id);
-  const host = players.find(p => p !== absent);
-  host.isHost = true;
+  const [host, absent] = players;
+  hub.card7.players.find(p => p.id === absent.id).total = 140;
   absent.connected = false;
   tables.refresh(hub);
-  t.mock.timers.tick(14999);
-  assert.equal(hub.card7.players.find(p => p.id === absent.id).status,"active");
-  t.mock.timers.tick(1);
-  assert.equal(hub.card7.players.find(p => p.id === absent.id).status,"stopped");
-  t.mock.timers.tick(15000);
-  assert.equal(hub.card7.phase,"results");
-  tables.action({hub, player:host}, {hubId:hub.id, gameNumber:1, version:hub.card7.version, choice:"next"});
-  assert.equal(hub.card7.round,2);
-  assert.deepEqual(hub.card7.players.map(p => p.id).sort(), ["Kevin","Renaldo"]);
+  const end = () => {
+    for (let i=0; i<4 && hub.card7.decision; i++) t.mock.timers.tick(15000);
+    assert.equal(hub.card7.phase,"results");
+  };
+  end();
+  assert.equal(hub.card7.results.find(p => p.id === absent.id).total, 140);
+  function next() {
+    const req = {hubId:hub.id, gameNumber:1, version:hub.card7.version, choice:"next"};
+    tables.action({hub, player:host}, req);
+    tables.action({hub, player:host}, req);
+    t.mock.timers.tick(2999);
+    assert.equal(hub.card7.phase, "results");
+    t.mock.timers.tick(1);
+  }
+  for (let n=2; n<=4; n++) {
+    next();
+    assert.equal(hub.card7.round, n);
+    assert.equal(hub.card7.players.some(p => p.id === absent.id), false);
+    assert.equal(hub.card7.reserved.Reynaldo, 140);
+    assert.ok(hub.players.includes(absent));
+    if (n === 4) {
+      absent.connected = true;
+      tables.refresh(hub);
+      assert.equal(hub.card7.players.some(p => p.id === absent.id), false);
+    }
+    end();
+    assert.equal(hub.card7.results.some(p => p.id === absent.id), false);
+  }
+  next();
+  assert.equal(hub.card7.players.find(p => p.id === absent.id).total, 140);
   tables.drop(hub);
 });
 
-test("Card7 : seul l’hôte relance après enregistrement et les commandes de la première partie expirent", async () => {
+test("Card7 : seul l’hôte relance après enregistrement et les commandes de la première partie expirent", async t => {
+  t.mock.timers.enable({ apis:["Date","setTimeout"], now:1000 });
   const players = ["A","B"].map((id,i) => ({ id, accountId: id, isHost: !i, connected: true }));
   const hub = { id: "room", players, gameNumber: 8, clockVersion: 1, seconds: 45, endThreshold: 100,
     isPrivate: true, botDifficulty: "expert" };
@@ -97,7 +118,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
   for (let i=0; i<500 && !hub.gameFinished; i++) {
     const { decision, saving } = hub.card7;
     if (saving) await new Promise(resolve => setImmediate(resolve));
-    else if (!decision) action(players[0], "next");
+    else if (!decision) { action(players[0], "next"); t.mock.timers.tick(3000); }
     else action(players.find(p => p.id === hub.card7.players[decision.seat].id), chooseTurn(hub));
   }
   assert.equal(hub.card7.phase, "finished");
@@ -107,6 +128,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
   action(players[1], "replay");
   assert.equal(hub.gameNumber, 8);
   action(players[0], "replay");
+  t.mock.timers.tick(3000);
   assert.equal(hub.gameNumber, 9);
   assert.equal(hub.card7.round, 1);
   assert.deepEqual(hub.card7.players.map(p => [p.id,p.total]).sort(), [["A",0],["B",0]]);
@@ -120,7 +142,7 @@ test("Card7 : seul l’hôte relance après enregistrement et les commandes de l
 });
 
 test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second lancement", t => {
-  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  t.mock.timers.enable({ apis: ["Date","setTimeout"], now: 1000 });
   const players = ["A","B"].map((id,i) => ({ id, isHost: !i, connected: true }));
   const hub = { id: "room", players, gameNumber: 1 };
   const tables = card7Tables(() => hub, () => tables.refresh(hub), async () => []);
@@ -147,9 +169,10 @@ test("Card7 ouvre le lancement aux invités à 30 secondes et refuse un second l
   t.mock.timers.tick(1);
   tables.action({ hub, player: players[1] }, request);
   tables.action({ hub, player: players[0] }, request);
+  t.mock.timers.tick(3000);
   assert.equal(hub.card7.version, request.version+1);
   assert.equal(hub.card7.round,2);
-  assert.equal(hub.card7.decision.deadline,76000);
+  assert.equal(hub.card7.decision.deadline,79000);
   assert.equal(hub.botDifficulty,"expert");
   assert.equal(hub.isPrivate,true);
   tables.drop(hub);

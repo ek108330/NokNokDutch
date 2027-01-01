@@ -1,3 +1,4 @@
+import { SoloLaunch } from "./TableActions";
 import { durations, goals } from "../../../shared/card7/view";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { Check, Crown, Ellipsis, Search, UserRound, WifiOff, X } from "lucide-react";
@@ -120,11 +121,12 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
   const playerActionsTitle = useId();
   const optionsId = useId();
   const playerActions = useRef<HTMLDialogElement>(null);
-  const [selection, setSelection] = useState<{ id: string; mode: "profile" | "manage" }>();
+  const [selection, setSelection] = useState<{ id: string; visit?: number; mode: "profile" | "manage" }>();
   const [optionsOpen, setOptionsOpen] = useState(false);
   const layout = useLobbyLayout();
   const selectedPlayer = selection && hub.players.find((player) => player.id === selection.id && player.id !== playerId &&
-    (selection.mode === "manage" ? isHost && !player.isHost : !player.isBot));
+    (selection.mode === "manage" ? isHost && !player.isHost && selection.visit === player.visit : !player.isBot));
+  const [confirm, setConfirm] = useState(false);
   const managing = selection?.mode === "manage";
   const hostHasAccount = !!hub.players.find((player) => player.isHost)?.accountId;
   const settingsDisabled = !isHost || !connected;
@@ -205,7 +207,8 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
                     aria-label={`Gérer ${name}`} title={`Gérer ${name}`} aria-haspopup="dialog" disabled={!connected}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setSelection({ id: player.id, mode: "manage" });
+                      setConfirm(false);
+                      setSelection({ id: player.id, visit: player.visit, mode: "manage" });
                     }}><Ellipsis size={16} aria-hidden="true" /></button>}
                   {!player.isBot && player.connected && player.rating !== undefined && <RatingBadge className="lobby-rn" rating={player.rating} ratingAt={player.ratingAt} />}
                 </PlayerTile>
@@ -226,25 +229,24 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
             Ajouter un bot
           </button>}
           <button type="button" className="lobby-leave" onClick={onLeave}>{isHost ? "Annuler" : "Quitter le hub"}</button>
-          {isHost && <button type="button" className="start-game-button" disabled={!canStart} onClick={onStart}>
-            Lancer la partie
-          </button>}
+          {isHost && <SoloLaunch className="start-game-button" disabled={!canStart} start={onStart}>Lancer la partie</SoloLaunch>}
         </div>
       </footer>
       <dialog className="hub-management lobby-player-actions" ref={playerActions} aria-labelledby={playerActionsTitle}
         onClose={() => setSelection(undefined)}>
-        <h2 id={playerActionsTitle}>{selectedPlayer && hubPlayerName(theme, selectedPlayer)}</h2>
+        <h2 id={playerActionsTitle}>{selectedPlayer && (confirm && managing ? `Retirer ${hubPlayerName(theme, selectedPlayer)} ?` : hubPlayerName(theme, selectedPlayer))}</h2>
         {!managing && selectedPlayer && <p className="lobby-guest-profile">
           <PlayerAvatar id={selectedPlayer.id} name={selectedPlayer.pseudo} initials={selectedPlayer.initials} mini />
           {selectedPlayer.connected ? "Invité · Connecté" : "Invité · Déconnecté"}
         </p>}
         <div className="hub-management-actions">
           <button type="button" autoFocus onClick={() => playerActions.current?.close()}>{managing ? "Annuler" : "Fermer"}</button>
-          {managing && <button type="button" className="hub-danger" disabled={!connected || !selectedPlayer} onClick={() => {
+          {managing && <button key={confirm ? "confirm" : "remove"} type="button" className="hub-danger" disabled={!connected || !selectedPlayer} onClick={() => {
             if (!selectedPlayer) return;
+            if (!selectedPlayer.isBot && !confirm) return setConfirm(true);
             playerActions.current?.close();
             onRemove(selectedPlayer.id);
-          }}>Éjecter du Hub</button>}
+          }}>{confirm ? "Confirmer" : "Retirer"}</button>}
         </div>
       </dialog>
     </section>

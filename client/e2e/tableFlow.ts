@@ -11,7 +11,12 @@ export async function resolveTableDeparture(page: Page, confirm = true, destinat
   await expect(dialog).toBeHidden();
   if (!confirm) return;
   const recap = page.getByRole("main", { name: /^Bilan de (la table|session)$/ });
-  await expect(recap).toBeVisible();
+  const stats = page.getByRole("heading", { name: "Statistiques de la partie" });
+  await expect(recap.or(stats)).toBeVisible();
+  if (await stats.isVisible()) {
+    if (destination === "home") await page.getByRole("link", { name: "Retour à l’accueil" }).click();
+    return;
+  }
   if (destination !== "recap") await recap.getByRole("button", {
     name: destination === "archive" ? "Détail de la dernière partie" : "Retour à l’accueil",
   }).click();
@@ -80,12 +85,13 @@ export async function openTwoPlayerHub(host: Page, guest: Page, hostPseudo: stri
   await Promise.all([openLobby(host, hostPseudo), openLobby(guest, guestPseudo)]);
   await host.getByRole("button", { name: "Créer un Hub" }).click();
   const start = host.getByRole("button", { name: "Lancer la partie" });
-  await expect(start).toBeDisabled();
+  await expect(start).toBeEnabled();
 
   await guest.locator(".hub-item").filter({ hasText: `Hub de ${guestName(hostPseudo)}` })
     .getByRole("button", { name: "Rejoindre", exact: true }).click();
   await expect(guest.getByRole("list", { name: "Joueurs présents" })).toBeVisible();
   await expect(guest.getByRole("button", { name: "Lancer la partie" })).toHaveCount(0);
+  await expect(host.locator(".lobby-players li")).toHaveCount(2);
   await expect(start).toBeEnabled({ timeout: 12_000 });
   return start;
 }

@@ -1,7 +1,8 @@
 import { VARIANT_LABELS, type GameVariants } from "../game/variants";
 import { TableToolbar, TablePause } from "./TableToolbar";
 import { manualDiagnosticsAccountId } from "../../../shared/manualDiagnostics";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { TableActions, roundDirectory } from "./useResultActions";
 import { Clock3 } from "lucide-react";
 import { GAME_CONFIG } from "../config/gameConfig";
 import type { Hub, HubOption, HubOptions, HubPlayer } from "../../../shared/hubTypes";
@@ -103,7 +104,9 @@ export default function RoundScreen({
 }: RoundScreenProps) {
   const { hostConnected, send, subscribe } = peers;
   const theme = usePersonalTheme();
-  const membersById = useMemo(() => new Map(members.map((member) => [member.id, member])), [members]);
+  const roundMembers = useContext(TableActions).hub?.roundMembers;
+  const membersById = useMemo(() => roundDirectory(new Map(members.map(member => [member.id, member])), roundMembers),
+    [members, roundMembers]);
   const [now, setNow] = useState(() => performance.now());
   const [memory, setMemory] = useState<Memorization>(emptySelection);
   const [guide, setGuide] = useState(() => ({ key: guideKey, shown: readGuide(guideKey, guideDefault) }));

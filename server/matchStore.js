@@ -786,4 +786,4 @@ function mountMatchRoutes(app, store, readAccount, acceptsOrigin, tournamentProf
   return () => { rankings.clear(); podium.clear(); };
 }
 
-module.exports = { createMatchStore, mountMatchRoutes, matchId };
+module.exports = { createMatchStore, mountMatchRoutes, matchId, cleanReport };

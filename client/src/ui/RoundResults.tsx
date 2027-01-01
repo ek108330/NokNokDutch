@@ -9,6 +9,9 @@ import { anonymousThemeName } from "../game/anonymousProfiles";
 import type { AnonymousProfiles } from "../game/gameTypes";
 import { rankPlayers, type RoundResultView } from "../game/hands";
 
+import { SoloLaunch } from "./TableActions";
+import { useResultActions } from "./useResultActions";
+import PlayerAvatar from "./PlayerAvatar";
 import PlayingCard from "./PlayingCard";
 import PerimeterClock from "./PerimeterClock";
 import { ManageTableButton, InterruptConfirmation, type HubManagementOptions } from "./HubManagement";
@@ -24,6 +27,7 @@ type ScoreRow = RoundResultView["players"][number];
 type ScoreSheet = Pick<RoundResultView, "winnerIds" | "gameWinnerIds" | "endThreshold" | "departed"> &
   Partial<Pick<RoundResultView, "dutchAnnouncerId" | "dutchPenalty">> & {
     players: (Omit<ScoreRow, "cards"> & { cards?: ScoreRow["cards"] })[];
+    absent?: { id: string; pseudo: string; totalScore: number; imputed?: number }[];
     highestFirst?: boolean;
     renderHand?: (id: string) => ReactNode;
   };
@@ -72,7 +76,16 @@ type Props<Key extends string | number = string> = {
 
 const signedScore = new Intl.NumberFormat("fr", { signDisplay: "always" });
 
-export function ResultHands({ result, members, showHeading, viewerId }: Pick<Props, "result"> & Partial<Pick<Props, "members">> & { showHeading?: boolean; viewerId?: string }) {
+type RowAction = (id: string) => (() => void) | undefined;
+
+function interactive(open?: () => void) {
+  return open && { tabIndex: 0, "aria-haspopup": "dialog" as const, onClick: open,
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
+    } };
+}
+
+export function ResultHands({ result, members, showHeading, viewerId, open, anonymous }: Pick<Props, "result"> & Partial<Pick<Props, "members">> & { showHeading?: boolean; viewerId?: string; open?: RowAction; anonymous?: boolean }) {
   const start = result.players.findIndex(({ id }) => id === viewerId);
   const hands = start > 0 ? [...result.players.slice(start), ...result.players.slice(0, start)] : result.players;
   const winners = result.players.filter(({ id }) => result.winnerIds.includes(id));
@@ -84,9 +97,11 @@ export function ResultHands({ result, members, showHeading, viewerId }: Pick<Pro
       <p className="sr-only">{winnerNames} {winners.length > 1 ? "remportent" : "remporte"} la manche.</p>
       <div className="result-hands" data-personalized={viewerId !== undefined || undefined}>
         {hands.map(({ id, pseudo, cards, roundScore, penaltyPoints }) => (
-          <section key={id} className="result-hand" data-winner={result.winnerIds.includes(id)}
+          <section key={id} {...interactive(open?.(id))} className="result-hand" data-winner={result.winnerIds.includes(id)}
             data-disconnected={members?.get(id)?.connected === false || undefined} aria-label={`Main de ${pseudo}`}>
             <div className="result-player-heading">
+              {!anonymous && members?.get(id) && <PlayerAvatar id={id} name={pseudo} mini accountId={members.get(id)?.accountId}
+                style={members.get(id)?.avatarStyle} isBot={members.get(id)?.isBot} botIndex={members.get(id)?.botIndex} initials={members.get(id)?.initials} />}
               <h3 title={pseudo}>{pseudo}</h3>
               {members?.get(id)?.connected === false && <span className="table-disconnected" role="img" aria-label="Déconnecté">
                 <WifiOff size={15} aria-hidden="true" />
@@ -139,7 +154,12 @@ function RankingPosition({ rank, previousRank }: { rank: number; previousRank?: 
   </span>;
 }
 
-function Ranking({ result, ratingDeltas, members, anonymousProfiles }: Pick<Props, "result" | "ratingDeltas" | "members" | "anonymousProfiles">) {
+function standings(result: ScoreSheet) {
+  return [...result.players, ...(result.absent ?? []).map(row => ({ ...row, roundScore: row.imputed ?? 0,
+    previousRank: undefined, isBot: undefined, penaltyPoints: 0 }))];
+}
+
+function Ranking({ result, ratingDeltas, members, anonymousProfiles, open }: Pick<Props, "result" | "ratingDeltas" | "members" | "anonymousProfiles"> & { open: RowAction }) {
   return (
     <table className="score-ranking" aria-label="Classement cumulé">
       <thead>
@@ -151,19 +171,22 @@ function Ranking({ result, ratingDeltas, members, anonymousProfiles }: Pick<Prop
         </tr>
       </thead>
       <tbody>
-        {rankPlayers(result.players, result.highestFirst).map(({ rank, player: { id, pseudo, totalScore, roundScore, previousRank, isBot } }) => {
+        {rankPlayers(standings(result), result.highestFirst).map(({ rank, player: { id, pseudo, totalScore, roundScore, previousRank, isBot } }) => {
           const member = members.get(id);
           const hideRating = !anonymousProfiles && (isBot || member?.isBot);
           const fictive = anonymousProfiles?.[id]?.rating;
           const rating = anonymousProfiles ? fictive === undefined ? "—" : <RatingBadge rating={fictive} />
             : ratingDeltas?.[id] !== undefined ? <RatingChange delta={ratingDeltas[id]} />
             : member?.ratingAt != null && member.rating !== undefined ? <RatingBadge rating={member.rating} ratingAt={member.ratingAt} /> : "—";
-          return <tr key={id}>
+          const absent = result.absent?.find(p => p.id === id);
+          return <tr key={id} {...interactive(open(id))}>
             <td><RankingPosition rank={rank} previousRank={previousRank} /></td>
-            <th scope="row"><span className="ranking-player"><span title={pseudo}>{pseudo}</span>
+            <th scope="row"><span className="ranking-player"><span title={pseudo} data-offline={member?.connected === false || undefined}>{pseudo}</span>
+              {member?.connected === false && <WifiOff size={14} color="#d73030" aria-label="Déconnecté" />}
               {!anonymousProfiles && <TournamentMedal accountId={member?.accountId} />}<PlayerBadges id={id} result={result} ranking /></span></th>
             {!hideRating && <td className="ranking-rn">{rating}</td>}
-            <td className="ranking-round-score" colSpan={hideRating ? 2 : undefined}>{signedScore.format(roundScore)}</td>
+            <td className="ranking-round-score" colSpan={hideRating ? 2 : undefined}>{absent ? absent.imputed == null ? "—" :
+              <span title="Score imputé pour absence">{signedScore.format(roundScore)} <small>imputés</small></span> : signedScore.format(roundScore)}</td>
             <td className="result-total">{totalScore}</td>
           </tr>
         })}
@@ -185,7 +208,7 @@ export default function RoundResults<Key extends string | number>({
   const scorePane = useRef<HTMLDivElement>(null);
   const interruptTitle = useId();
   const optionsId = useId();
-  const [nextEndThreshold, setNextEndThreshold] = useState(result.endThreshold);
+  const [localThreshold, setLocalThreshold] = useState(result.endThreshold);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const isFinal = result.gameWinnerIds.length > 0;
   const ownRound = result.players.find(row => row.id === playerId);
@@ -193,7 +216,9 @@ export default function RoundResults<Key extends string | number>({
     number: roundNumber, points: ownRound.roundScore, roundWon: result.winnerIds.includes(playerId),
     finished: isFinal, won: result.gameWinnerIds.includes(playerId),
   });
-  const champions = optionRules?.card7 && isFinal ? result.players.filter(p => result.gameWinnerIds.includes(p.id)) : [];
+  const actions = useResultActions(playerId, members, !!anonymousProfiles);
+  const nextEndThreshold = actions.nextThreshold === undefined ? localThreshold : actions.nextThreshold;
+  const champions = isFinal ? standings(result).filter(p => result.gameWinnerIds.includes(p.id)) : [];
   const leave = (isHost || soloContinuation) && onLeave;
   const variantsDisabled = isHost ? !canEditVariants : !proposeVariant;
   const startLabel = isFinal ? "Nouvelle partie dans" : "Manche suivante dans";
@@ -221,21 +246,25 @@ export default function RoundResults<Key extends string | number>({
             {startLabel} <strong>{startSeconds}</strong>
           </p>}
           <div className="result-tools">
-            {optionRules?.card7 && <span className="c7-goal">Objectif {result.endThreshold} pts</span>}
-            {isUnranked && <span className="result-ranking-mode">Partie non classée</span>}{settings}
+            {champions.length > 0 ? <section className="c7-champions" aria-label="Victoire finale">
+              <Trophy aria-hidden="true" size={24} />
+              <div><strong>{champions.length === 1 ? "Victoire" : "Victoire partagée"}</strong>
+                {optionRules?.card7 && <span className="c7-goal">Objectif {result.endThreshold} pts</span>}
+                {champions.map(p => <div key={p.id}>{p.pseudo} · <b>{p.totalScore} pts</b></div>)}
+              </div>
+            </section> : <>
+              {optionRules?.card7 && <span className="c7-goal">Objectif {result.endThreshold} pts</span>}
+              {isUnranked && <span className="result-ranking-mode">Partie non classée</span>}
+            </>}
+            {settings}
           </div>
-          {champions.length > 0 && <section className="c7-champions" aria-label="Victoire finale">
-            <Trophy aria-hidden="true" size={24} />
-            <div><strong>{champions.length === 1 ? "Victoire" : "Victoire partagée"}</strong>
-              {champions.map(p => <div key={p.id}>{p.pseudo} · <b>{p.totalScore} pts</b></div>)}
-            </div>
-          </section>}
+          {!starting && actions.dialog}
           {chat && <div className="result-chat">{chat}</div>}
           {!isFinal && waitingForNextRound && <p role="status">Tu entreras en jeu à la prochaine manche.</p>}
           {waitingNotice}
           <div className="result-details">
-            {!waitingForNextRound && <ResultHands viewerId={gameUiVersion === 2 ? playerId : undefined} result={result} members={members} />}
-            <Ranking result={result} ratingDeltas={ratingDeltas} members={members} anonymousProfiles={anonymousProfiles} />
+            {!waitingForNextRound && <ResultHands viewerId={gameUiVersion === 2 ? playerId : undefined} result={result} open={actions.open} anonymous={!!anonymousProfiles} members={actions.rows} />}
+            <Ranking result={result} ratingDeltas={ratingDeltas} members={actions.rows} open={actions.open} anonymousProfiles={anonymousProfiles} />
           </div>
           {!!result.departed?.length && <section className="result-departed" aria-label="Joueurs sortis de la table">
             <h2 className="result-section-title">Joueurs sortis de la table</h2>
@@ -279,21 +308,21 @@ export default function RoundResults<Key extends string | number>({
                 </fieldset>
                 {onThresholdChange && !isFinal && <EndThresholdSetting thresholds={thresholds} label="Score objectif"
                   value={result.endThreshold} onChange={onThresholdChange} disabled={!canEditVariants} />}
+                {isFinal && !isHost && <EndThresholdSetting thresholds={thresholds} label="Seuil de fin"
+                  value={nextEndThreshold} onChange={setLocalThreshold} disabled />}
               </div>}
-              {management && !optionRules?.card7 && optionsOpen && <ManageTableButton management={management} />}
+              {management && optionsOpen && <ManageTableButton management={management} />}
             </div>
             {(isHost || showStartNext || soloContinuation) && (
               <div className="result-actions" data-leave={!!leave || undefined}>
-                {isFinal && <EndThresholdSetting thresholds={thresholds} label="Seuil de fin" value={nextEndThreshold} onChange={setNextEndThreshold} />}
+                {isFinal && isHost && <EndThresholdSetting thresholds={thresholds} label="Seuil de fin" value={nextEndThreshold}
+                  onChange={actions.chooseThreshold ?? setLocalThreshold} disabled={!canEditVariants || starting} />}
                 {endButton}
-                {soloContinuation && <p className="result-solo-notice" role="status">
-                  Dernier en lice ? Un bot sera ajouté à la manche suivante.
-                </p>}
                 {leave && <button type="button" className="leave-table-button" onClick={leave}>Quitter</button>}
-                <button type="button" className="result-primary" disabled={isFinal ? !canRestart : !canStartNext}
-                  onClick={isFinal ? () => onRestart(nextEndThreshold) : startNext}>
+                <SoloLaunch className="result-primary" disabled={isFinal ? !canRestart : !canStartNext}
+                  start={isFinal ? () => onRestart(nextEndThreshold) : startNext}>
                   {isFinal ? "Nouvelle partie" : "Manche suivante"}
-                </button>
+                </SoloLaunch>
               </div>
             )}
           </div>

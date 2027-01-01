@@ -1,6 +1,12 @@
 # NokNokDutch
 NokNokDutch Card Game
 
+## Ajouter un jeu à Cards
+
+Déclarez le jeu dans `shared/games.json` et ses réglages dans `server/gameModules.js`. Laissez `hubManager` gérer les connexions, les réservations et les droits. Utilisez `server/countdown.js`, puis vérifiez `canDeal` et filtrez avec `available` à la distribution. Enregistrez les participants avec `rememberParticipants`. Comparez les visites avec `sameVisit` avant toute commande.
+
+Le moteur définit les actions, leur délai, les scores d’absence, les gagnants et le bilan de sortie. Calculez le cumul initial du groupe avec `entryScore` avant les arrivées. Transmettez uniquement les résultats réels à `recordTableRound`. Côté client, réutilisez `HubLobby`, `LaunchCountdown`, `RoundResults` et les actions de table. Dans `App`, indiquez le début et la fin de manche pour différer les demandes d’amitié des participants.
+
 ## Android
 
 NokNokDutch est disponible en APK installable directement sur Android. [Installation et compilation](android/README.md)

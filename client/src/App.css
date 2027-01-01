@@ -4343,6 +4343,12 @@ button.dutch-icon { cursor: pointer; touch-action: manipulation; }
 }
 
 body:has(.archive-screen) > :is(.flying-card, .discard-cover) { visibility: hidden; }
+.archive-screen.match-archive {
+  height: 100dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: max(14px, min(4vw, 30px), env(safe-area-inset-top)) max(14px, min(4vw, 30px), env(safe-area-inset-bottom));
+}
 .archive-screen :is(h1, h2, h3, p, dl) { margin-block: 0; }
 .archive-screen h1 { color: #fff8e7; font-size: clamp(1.5rem, 6vw, 2.15rem); line-height: 1.15; }
 .archive-screen h2 { margin-block: 17px 9px; color: #f5d783; font-size: 1.12rem; }

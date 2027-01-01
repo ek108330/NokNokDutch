@@ -20,7 +20,7 @@ export type MatchEvent =
   | { kind: "look"; playerId: string; cards: HandCard[] }
   | { kind: "turn-start"; playerId: string }
   | { kind: "dutch"; playerId: string }
-  | { kind: "round-result"; scores: RoundScore[]; winners: string[]; announcer: string | null;
+  | { kind: "round-result"; scores: RoundScore[]; imputed?: { id: string; total: number }[]; winners: string[]; announcer: string | null;
       dutchPenalty: boolean; emptyHand?: string | null }
   | { kind: "match-end"; status: "finished" | "interrupted" };
 

@@ -10,6 +10,7 @@ export type GamePhase =
   | "results";
 
 export type GamePlayer = {
+  visit?: number;
   id: string;
   accountId?: string;
   pseudo: string;
@@ -68,7 +69,7 @@ export type Turn = {
 };
 
 export type AnonymousProfiles = Record<string, { pseudo: string; avatarStyle: number; rating: number }>;
-type TableScores = Record<string, Pick<GamePlayer, "totalScore" | "scoreHistory"> & { displayName?: string; anonymous?: true }>;
+type TableScores = Record<string, Pick<GamePlayer, "totalScore" | "scoreHistory"> & { displayName?: string; anonymous?: true; visit?: number; absent?: boolean; imputed?: number }>;
 
 export type GameState = {
   deckSeed?: string;

@@ -7,6 +7,7 @@ export type BotDifficulty = keyof typeof hubOptions.botDifficulty;
 export type HubOptions = Partial<Record<Exclude<HubOption, "botDifficulty">, boolean>> & { botDifficulty?: BotDifficulty };
 
 export type HubPlayer = {
+  visit?: number;
   id: string;
   accountId?: string;
   avatarStyle?: number;
@@ -30,6 +31,10 @@ export type HubJoinRequest = Pick<HubPlayer, "id" | "pseudo" | "accountId" | "av
 export type Hub = {
   gameId?: string;
   seconds?: 15 | 30 | 45 | 60;
+  roundMembers?: HubPlayer[];
+  reservedMembers?: HubPlayer[];
+  countdownAt?: number;
+  nextEndThreshold?: number | null;
   card7?: import('./card7/view').Card7View;
   id: string;
   tracked?: true;
@@ -89,7 +94,7 @@ export type HubDirectorySnapshot = { version: number; hubs: HubListing[] };
 export type HubDirectoryDelta = { version: number; updates: HubListing[]; removed: string[] };
 export type HubClosed = { hubId: string; successor?: string; deleted?: true };
 
-export type HubSession = { hubId: string; playerId: string; token: string; isHost: boolean; matchId?: string };
+export type HubSession = { lease?: number; hubId: string; playerId: string; token: string; isHost: boolean; matchId?: string };
 export type HubMembership = { hub: Hub; session: HubSession };
 export type HubAdmission = { hubId: string; status: "waiting" | "capacity" | "next-round" | "closed" | "refused" | "cancelled" | "invalidated" };
 export type HubEnd = { hubId: string; reason: "removed" | "interrupted"; matchId?: string; tableSummary?: boolean };

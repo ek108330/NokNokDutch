@@ -4,6 +4,7 @@ import type { GameState, GamePlayer } from "./gameTypes";
 import type { GameVariants } from "./variants";
 
 type RoundPlayer = {
+  visit?: number;
   id: string;
   accountId?: string;
   pseudo: string;
@@ -39,6 +40,7 @@ export function createRound(
   const seats = randomizeSeats ? shuffleDeck(players, random) : players;
   const gamePlayers: GamePlayer[] = seats.map((player) => ({
     id: player.id,
+    ...(player.visit && { visit: player.visit }),
     ...(player.accountId && { accountId: player.accountId }),
     pseudo: player.pseudo,
     ...(player.isBot && { isBot: player.isBot }),

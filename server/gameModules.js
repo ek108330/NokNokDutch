@@ -20,7 +20,7 @@ const gameModules = new Map(catalog.map(({ id }) => {
 }));
 
 function canChangeGame({ hub, player }, request, registry) {
-  if (!player.isHost || !player.connected || hub.tournamentId || hub.hostPause || hub.restartAt ||
+  if (!player.isHost || !player.connected || hub.tournamentId || hub.hostPause || hub.countdownAt || hub.restartAt ||
       hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
       !registry.has(request.gameId) || hub.gameId === request.gameId ||
       hub.players.length > 6 || hub.players.some(member => member.waitingForBot)) return false;

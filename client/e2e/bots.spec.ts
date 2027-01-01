@@ -82,7 +82,7 @@ test("l’hôte peut gérer cinq bots et jouer seul à une table complète", asy
   const add = page.getByRole("button", { name: "Ajouter un bot", exact: true });
   const launch = page.getByRole("button", { name: "Lancer la partie", exact: true });
   const roster = page.getByRole("list", { name: "Joueurs présents" });
-  await expect(launch).toBeDisabled();
+  await expect(launch).toBeEnabled();
   for (let number = 1; number <= 5; number++) {
     await add.click();
     await expect(roster.getByRole("listitem")).toHaveCount(number + 1);
@@ -92,7 +92,8 @@ test("l’hôte peut gérer cinq bots et jouer seul à une table complète", asy
   await expect(roster.locator("[data-avatar-mark='robot']")).toHaveCount(5);
   const management = await openManagement(page);
   await management.getByRole("button", { name: "Retirer Bot 1", exact: true }).click();
-  await page.getByRole("button", { name: "Confirmer le retrait", exact: true }).click();
+  await expect(management.getByRole("button", { name: "Retirer Bot 1", exact: true })).toHaveCount(0);
+  await management.getByRole("button", { name: "Fermer", exact: true }).click();
   await expect(add).toBeEnabled();
   await add.click();
   await expect(add).toBeDisabled();

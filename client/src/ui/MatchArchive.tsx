@@ -269,10 +269,11 @@ function MatchContent({ match, navigate }: { match: SavedMatch; navigate: Naviga
   </>;
 }
 
-export function MatchArchive({ id, tableSummary, ...props }: RouteProps & { id: string; tableSummary: boolean }) {
+export function MatchArchive({ id, tableSummary, snapshot, ...props }: RouteProps & { id: string; tableSummary: boolean; snapshot?: SavedMatch }) {
   const loader = useCallback((signal: AbortSignal) => (tableSummary ? readTableSummary : readMatch)(id, signal), [id, tableSummary]);
-  return <ArchiveFrame title="Statistiques de la partie" compactHeader {...props}>
-    <Load loader={loader}>{(match) => <MatchContent match={match} navigate={props.navigate} />}</Load>
+  return <ArchiveFrame title="Statistiques de la partie" className="match-archive" compactHeader {...props}>
+    {snapshot ? <MatchContent match={snapshot} navigate={props.navigate} /> :
+      <Load loader={loader}>{(match) => <MatchContent match={match} navigate={props.navigate} />}</Load>}
   </ArchiveFrame>;
 }
 function ratingLevel(rating: number) {

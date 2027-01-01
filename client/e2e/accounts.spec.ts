@@ -363,6 +363,111 @@ test("un invité garde un pseudo unique et peut jouer contre un bot de test", as
   } finally { await guest.close(); }
 });
 
+test("les demandes attendent les résultats Card7 et une ancienne ligne ne permet aucun retrait", async ({ browser, baseURL }, info) => {
+  test.setTimeout(80000);
+  const options = { baseURL, viewport:{ width:360, height:780 }, deviceScaleFactor:3, hasTouch:true };
+  const [host, guest, spectator] = await Promise.all([1,2,3].map(() => browser.newPage(options)));
+  const server = "http://127.0.0.1:15301";
+  async function ask(from:Page, to:Page) {
+    const id = (await (await to.request.get(server + "/api/session")).json()).account.id;
+    expect((await from.request.post(server+"/api/friends/"+id, { headers:{Origin:baseURL!}, data:{ action:"request" } })).ok()).toBe(true);
+  }
+  try {
+    await signIn(host,"AnnaTable",true);
+    await signIn(guest,"BenoitTable",true);
+    await signIn(spectator,"ClaraTable",true);
+    await host.getByRole("button",{name:"Jeux",exact:true}).click();
+    await host.getByRole("button",{name:"Card7",exact:true}).click();
+    await host.getByRole("button",{name:"Créer un Hub"}).click();
+    const join = (p:Page) => p.locator(".hub-item").filter({hasText:"AnnaTable"}).getByRole("button",{name:"Rejoindre"}).click();
+    await join(guest);
+    await expect(host.locator(".lobby-players li")).toHaveCount(2);
+    await game(host).click();
+    await expect(guest.locator(".c7-seat")).toHaveCount(2);
+    await join(spectator);
+    await expect(spectator.locator(".spectator-banner")).toBeVisible();
+    await ask(spectator,guest);
+    await ask(host,spectator);
+    await expect(spectator.locator(".friend-alerts")).toContainText("AnnaTable");
+    await expect(guest.locator(".friend-alerts")).toHaveCount(0);
+    for (let i=0; i<70 && !await host.locator(".round-results").isVisible(); i++) {
+      for (const p of [host,guest]) {
+        const action = p.locator(".c7-hand button:not([aria-pressed=true]), .c7-seat:enabled, .c7-actions button:enabled").first();
+        if (await action.isVisible()) await action.click({timeout:1500});
+      }
+      await host.waitForTimeout(150);
+    }
+    await expect(guest.locator(".friend-alerts")).toContainText("ClaraTable");
+    const hand = host.getByRole("region",{name:"Main de BenoitTable"});
+    await hand.click();
+    const dialog = host.getByRole("dialog");
+    await expect(dialog.getByRole("button",{name:"Ajouter en ami"})).toBeVisible();
+    await dialog.getByRole("button",{name:"Retirer"}).click();
+    await dialog.getByRole("button",{name:"Annuler"}).click();
+    await expect(hand).toBeVisible();
+    await guest.close();
+    await expect(hand).toHaveAttribute("data-disconnected","true");
+    await hand.click();
+    await dialog.getByRole("button",{name:"Retirer"}).click();
+    await dialog.getByRole("button",{name:"Confirmer"}).click();
+    await host.screenshot({path:info.outputPath("resultats-depart.png"),scale:"css"});
+    await hand.click();
+    await expect(dialog.getByRole("button",{name:"Retirer"})).toHaveCount(0);
+    await dialog.getByRole("button",{name:"Ajouter en ami"}).click();
+    await host.getByRole("button",{name:"Manche suivante"}).click();
+    await expect(spectator.locator(".pause-countdown-number")).toBeVisible();
+    await expect(spectator.locator(".friend-alerts")).toHaveCount(0);
+    await expect(spectator.locator(".c7-seat")).toHaveCount(2);
+    await expect(spectator.locator(".friend-alerts")).toHaveCount(0);
+  } finally { await Promise.all([host,guest,spectator].map(p => p.close())); }
+});
+
+test("les demandes multiples, croisées et la reprise sur un second appareil restent uniques", async ({ browser, baseURL }, info) => {
+  test.setTimeout(90000);
+  const pages: Page[] = [];
+  for (const name of ["AnnaLiens","BenoitLiens","ClaraLiens"]) {
+    const page = await browser.newPage({ baseURL, viewport: { width:360, height:780 }, deviceScaleFactor:3 });
+    await signIn(page, name, true);
+    pages.push(page);
+  }
+  const [anna, benoit, clara] = pages;
+  const server = "http://127.0.0.1:15301";
+  const request = async (from:Page, to:Page) => {
+    const id = (await (await to.request.get(server + "/api/session")).json()).account.id;
+    const response = await from.request.post(server + "/api/friends/" + id,
+      { headers: { Origin: baseURL! }, data: { action: "request" } });
+    expect(response.ok()).toBe(true);
+  };
+  try {
+    await Promise.all([request(benoit, anna), request(clara, anna)]);
+    const alerts = anna.locator(".friend-alerts");
+    await expect(alerts.locator("div:has(> button)")).toHaveCount(2);
+    await anna.screenshot({path: info.outputPath("demandes.png"), scale:"css"});
+    await alerts.getByRole("button", {name:"Répondre plus tard à ClaraLiens"}).click();
+    await alerts.getByRole("button", {name:"Accepter la demande de BenoitLiens"}).click();
+    await expect(alerts).toHaveCount(0);
+    for (const p of [anna, benoit]) await expect(p.locator(".friend-confirmed")).toHaveCount(1);
+    await anna.reload();
+    await expect(anna.getByRole("button", {name:"Créer un Hub"})).toBeVisible();
+    await request(benoit, clara);
+    await clara.locator(".friend-alerts").getByRole("button", {name:"Refuser la demande de BenoitLiens"}).click();
+    await expect(clara.locator(".friend-alerts")).toHaveCount(0);
+    await expect(alerts).toHaveCount(0);
+    await request(anna, clara);
+    await expect(clara.locator(".friend-confirmed")).toContainText("AnnaLiens");
+    await anna.getByRole("button", {name:"Créer un Hub"}).click();
+    await expect(anna.locator(".lobby-players li")).toHaveCount(1);
+    const second = await browser.newPage({baseURL, storageState:await anna.context().storageState()});
+    pages.push(second);
+    await second.goto("/");
+    await expect(second.locator(".lobby-players li")).toHaveCount(1);
+    await expect(anna.locator(".lobby-players")).toHaveCount(0);
+    await anna.close();
+    await second.getByRole("button",{name:"Ajouter un bot"}).click();
+    await expect(second.locator(".lobby-players li")).toHaveCount(2);
+  } finally { await Promise.all(pages.map(page => page.close())); }
+});
+
 async function signIn(page: Page, handle: string, register = false) {
   await page.goto("/compte");
   if (register) await page.getByRole("button", { name: "S’inscrire", exact: true }).click();
@@ -3097,11 +3202,8 @@ test("Card7 retrouve Renaldo et Kevin à six après une coupure et passe la main
     await expect(host.getByRole("button", {name:"Reprendre la partie"})).toBeEnabled();
     const rejoin = async (p: Page, id: string | null) => {
       await p.goto("/");
-      const resume = p.locator(".hub-item").getByRole("button", {name:"Reprendre", exact:true});
-      await expect(resume).toBeEnabled();
-      await p.screenshot({path:info.outputPath("complet-" + id + ".png"),scale:"css"});
-      await resume.click();
       await expect(p.locator(".c7-seat")).toHaveCount(6);
+      await p.screenshot({path:info.outputPath("complet-" + id + ".png"),scale:"css"});
       expect(await seats(p)).toEqual(ids);
       expect(await me(p).getAttribute("data-player")).toBe(id);
     };
@@ -3161,18 +3263,16 @@ test("Card7 conserve une manche classée après changement de jeu et départ", a
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "Quitter la table", exact: true }).click();
   await resolveTableDeparture(page, true, "recap");
-  await expect(page.locator(".recap-scroll section")).toHaveCount(1);
-  await expect(page.locator('.recap-scroll [data-game="card7"]')).toHaveCount(0);
-  await expect(page.locator('.recap-scroll [data-game="dutch"] li')).toContainText("0 manche");
+  await expect(page.locator(".archive-screen")).toContainText("Statistiques de la partie");
+  await expect(page.locator(".recap-scroll")).toHaveCount(0);
   await expectScreenFits(page);
   await page.screenshot({path: info.outputPath("bilan-dernier-jeu.png"),scale:"css"});
   await page.setViewportSize({width:800,height:360});
   await expectScreenFits(page);
-  await expect(page.getByRole("button",{name:"Retour à l’accueil"})).toBeInViewport();
-  await page.locator('.recap-scroll [data-game="dutch"]').scrollIntoViewIfNeeded();
+  await expect(page.getByRole("link",{name:"Retour à l’accueil"})).toBeInViewport();
   await page.screenshot({path: info.outputPath("bilan-paysage.png"),scale:"css"});
   await page.setViewportSize({width:360,height:780});
-  await page.getByRole("button",{name:"Retour à l’accueil"}).click();
+  await page.getByRole("link",{name:"Retour à l’accueil"}).click();
   await page.getByRole("button", { name: "Créer un Hub" }).click();
   await changeGame("Card7");
   await page.getByRole("button", { name: "Annuler", exact: true }).click();

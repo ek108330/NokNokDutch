@@ -1,7 +1,10 @@
+import type { SavedMatch } from "../../../shared/statistics";
+import { canDeal } from "../../../shared/participants";
+import { LaunchCountdown } from "./LaunchCountdown";
 import type { HubManagementOptions } from "./HubManagement";
-import { botDelay, counters } from "../../../shared/card7/engine";
+import { botDelay, counters, leave } from "../../../shared/card7/engine";
 import { Card7Table } from "./Card7";
-import { advanceRound, automatic, choose, createCard7, project } from "../../../shared/card7/view";
+import { advanceRound, automatic, choose, createCard7, durations, goals, project } from "../../../shared/card7/view";
 import { selectedGame } from "../config/games";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY } from "../../../shared/botDifficulty";
@@ -10,7 +13,7 @@ import { dealingMs, roundStartMs } from "../../../shared/roundTiming.json";
 import type { Hub, HubOptions } from "../../../shared/hubTypes";
 import { createRound } from "../game/createRound";
 import { scheduleNextRound } from "../game/roundCycle";
-import { shiftGameClock } from "../game/gameClock";
+import { restoreGameClock, shiftGameClock } from "../game/gameClock";
 import { deserializeGame, serializeGame } from "../game/gamePersistence";
 import { completedRoundsAfter, logDeal } from "../game/matchJournal";
 import { matchStatistics } from "../game/matchStatistics";
@@ -32,7 +35,7 @@ const localPeers = {
 
 function restoreGame(table: OfflineTable) {
   if (!table.game) return null;
-  return shiftGameClock(deserializeGame(table.game), performance.now() - (table.savedClock ?? 0));
+  return restoreGameClock(deserializeGame(table.game), table.savedClock ?? 0, performance.now());
 }
 
 function startGame(hub: Hub, clock: number) {
@@ -61,7 +64,7 @@ type Props = {
   online: boolean;
   settings: ReactNode;
   navigate: (path: string) => void;
-  onClose: () => void;
+  onClose: (snapshot?: SavedMatch) => void;
   onManagement: (options?: HubManagementOptions) => void;
   onScene: (scene: "menu" | "game" | "score") => void;
   publish: (table: OfflineTable, signal: AbortSignal) => Promise<((latest: GameState | null) => void) | undefined>;
@@ -76,18 +79,52 @@ type Props = {
 
 export default function OfflineHub({ initial, online, settings, navigate, onClose, onScene, onManagement, publish, onLegacyGame, endGameRef, onPersonalStats, onRequestLeave, playSound, playCue, vibrate }: Props) {
   const theme = usePersonalTheme();
-  const [hub, setHub] = useState(initial.hub);
+  const [hub, setHub] = useState(() => initial.hub.gameId !== "card7" ? initial.hub : {
+    ...initial.hub, seconds: durations.find(s => s === initial.hub.seconds) ?? 30,
+    ...(initial.card7 && { roundMembers: initial.hub.roundMembers ?? initial.hub.players }),
+  });
   const [card7, setCard7] = useState(() => initial.card7 && {
     ...initial.card7,
+    settings: { seconds: durations.find(s => s === initial.card7?.settings?.seconds) ?? 30,
+      goal: goals.find(g => g === initial.card7?.settings?.goal) ?? 200 },
+    ...(initial.card7.decision && (!Number.isFinite(initial.card7.decision.deadline) ||
+      initial.card7.decision.deadline <= 0 || initial.card7.decision.deadline > (initial.hub.manualPause?.startedAt ?? Date.now()) + 60000) && {
+      decision: { ...initial.card7.decision, deadline: (initial.hub.manualPause?.startedAt ?? Date.now()) + 30_000 },
+    }),
     players: initial.card7.players.map(p => ({ ...p, stats: { ...counters(), ...p.stats } })),
   });
+  const [launch, setLaunch] = useState<{ at: number; next: Hub; advance: boolean }>();
+  const [profiles, setProfiles] = useState(() => initial.aliases ?? dealAnonymousProfiles(initial.hub.players));
+  const masked = hub.isAnonymous && card7?.phase === "playing";
+  function requestLaunch(next: Hub, advance = false) {
+    if (!launch && canDeal(next.players)) setLaunch({ at: Date.now() + roundStartMs, next, advance });
+  }
+  useEffect(() => {
+    if (!launch) return;
+    const timer = setTimeout(() => {
+      const { next, advance } = launch;
+      const game = advance && card7 ? structuredClone(card7) : createCard7(next, Date.now());
+      if (advance && !advanceRound(game, next, Date.now())) return setLaunch(undefined);
+      if (next.isAnonymous) setProfiles(old => dealAnonymousProfiles(next.players, old));
+      delete game.selection;
+      delete game.selectedAt;
+      setHub({ ...next, roundMembers: next.players });
+      setCard7(game);
+      setLaunch(undefined);
+    }, Math.max(0, launch.at - Date.now()));
+    return () => clearTimeout(timer);
+  }, [launch, card7]);
   useEffect(() => {
     if (!card7?.decision || hub.manualPause) return;
     const actor = card7.players[card7.decision.seat];
     const bot = hub.players.find(player => player.id === actor.id)?.isBot;
     const timer = setTimeout(() => {
       const next = structuredClone(card7);
-      if (automatic(next, hub, Date.now())) setCard7(next);
+      if (automatic(next, hub, Date.now(), next.selection)) {
+        delete next.selection;
+        delete next.selectedAt;
+        setCard7(next);
+      }
     }, bot ? botDelay(card7, Date.now()) : Math.max(1, card7.decision.deadline - Date.now() + 1));
     return () => clearTimeout(timer);
   }, [hub, card7]);
@@ -134,7 +171,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
 
   useEffect(() => {
     if (busy.current) return;
-    const table = { hub, owner, card7, localOnly: initial.localOnly, ...(game && { game: serializeGame(game), savedClock: pausedAt ?? performance.now(),
+    const table = { hub, owner, card7, aliases: card7 && profiles, localOnly: initial.localOnly, ...(game && { game: serializeGame(game), savedClock: pausedAt ?? performance.now(),
       roundBotDifficulty: roundBotDifficulty.current, playedBotDifficulty: playedBotDifficulty.current }) };
     const result = finished ? resultFor(game) : undefined;
     void (result ? closeOfflineTable(table, result) : saveOfflineTable(table))
@@ -142,9 +179,9 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
         setStorageError(false);
         if (result || card7?.history.length) window.dispatchEvent(new Event("ficodutch:offline-results"));
       }, () => setStorageError(true));
-  }, [card7, finished, game, hub, initial.localOnly, owner, pausedAt, resultFor]);
+  }, [card7, finished, game, hub, initial.localOnly, owner, pausedAt, profiles, resultFor]);
 
-  useEffect(() => onScene(gameStarted ? atResults ? "score" : "game" : "menu"), [atResults, gameStarted, onScene]);
+  useEffect(() => onScene(launch ? "game" : gameStarted ? atResults ? "score" : "game" : "menu"), [launch, atResults, gameStarted, onScene]);
 
   const publishOnline = useEffectEvent(async (signal: AbortSignal) => {
     if (busy.current || stateRef.current?.startingNextRound || finished) return;
@@ -185,15 +222,20 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
   }, [theme]);
 
   const removeBot = useCallback((id: string) => {
+    setCard7(current => {
+      if (!current) return;
+      const next = structuredClone(current);
+      return leave(next, id, Date.now(), Math.random, true) ? next : current;
+    });
     setHub(current => ({ ...current, players: current.players.filter(player => player.id !== id || !player.isBot) }));
   }, []);
 
   useEffect(() => {
-    if (card7?.phase !== "results") return;
-    onManagement({ members: hub.players, botDifficulty: hub.botDifficulty,
-      onRemove: removeBot, onAddBot: hub.players.length < hub.maxPlayers ? addBot : undefined });
+    if (launch || (!card7?.phase && gameStarted)) return;
+    onManagement({ masked, members: masked ? hub.players.map(p => ({ ...p, ...profiles[p.id] })) : hub.players, botDifficulty: hub.botDifficulty,
+      onRemove: removeBot, onAddBot: card7?.phase !== "playing" && hub.players.length < hub.maxPlayers ? addBot : undefined });
     return () => onManagement(undefined);
-  }, [card7?.phase, hub.players, hub.maxPlayers, hub.botDifficulty, onManagement, addBot, removeBot]);
+  }, [gameStarted, launch, masked, profiles, card7?.phase, hub.players, hub.maxPlayers, hub.botDifficulty, onManagement, addBot, removeBot]);
 
   function settingsForNext(options: HubOptions) {
     setHub((current) => applyOptions(current, options));
@@ -226,7 +268,8 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       await closeOfflineTable(nextHub ? snapshot(nextHub, null) : undefined, result);
       window.dispatchEvent(new Event("ficodutch:offline-results"));
       if (nextHub) begin(nextHub);
-      else onClose();
+      else onClose(state?.journal ? { id: state.matchId ?? hub.id, startedAt: hub.createdAt, endedAt: Date.now(),
+        ...matchStatistics(state.journal, finished ? "finished" : "interrupted") } : undefined);
       return true;
     } catch {
       setStorageError(true);
@@ -259,13 +302,20 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       onStartNextRound={(number) => update(hub.id, (state) => scheduleNextRound(state, number, performance.now(), !!hub.isUnranked))} />;
   }
 
-  if (card7) return <Card7Table playSound={playSound} hub={hub} view={project(card7)} playerId={owner.id}
+  if (launch) return <LaunchCountdown local at={launch.at} round={launch.advance ? (card7?.history.length ?? 0) + 1 : 1} />;
+  if (card7) return <Card7Table playSound={playSound} hub={masked ? { ...hub,
+    roundMembers: hub.roundMembers?.map(p => ({ ...p, ...profiles[p.id], accountId: undefined, initials: undefined })),
+    players: hub.players.map(p => ({ ...p, ...profiles[p.id], accountId: undefined, initials: undefined })) } : hub}
+    view={{ ...project(card7), swapSelection: card7.selection,
+      actionAt: card7.selectedAt ?? (card7.decision ? card7.decision.deadline - (hub.seconds ?? 30) * 1000 : undefined),
+      actionId: card7.version + "-" + (card7.selectedAt ?? "") }} playerId={owner.id}
     settings={<>{settings}{storageNotice}</>}
     onTogglePause={() => {
       if (hub.manualPause) {
         const elapsed = Date.now() - hub.manualPause.startedAt;
         setHub({ ...hub, manualPause: undefined });
         if (card7.decision) setCard7({ ...card7,
+          selectedAt: card7.selectedAt == null ? undefined : card7.selectedAt + elapsed,
           roundStarted: card7.roundStarted == null ? undefined : card7.roundStarted + elapsed,
           decision: { ...card7.decision, deadline: card7.decision.deadline + elapsed } });
       } else setHub({ ...hub, manualPause: { startedAt: Date.now() } });
@@ -276,12 +326,18 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       if (typeof choice === "object" && "seconds" in choice) return setHub({ ...hub, seconds: choice.seconds });
       if (typeof choice === "object" && "replay" in choice && card7.phase === "finished") {
         const restart = { ...hub, endThreshold: choice.replay, gameNumber: hub.gameNumber + 1, clockVersion: hub.clockVersion + 1 };
-        setHub(restart);
-        setCard7(createCard7(restart, Date.now()));
+        requestLaunch(restart);
         return;
       }
       const next = structuredClone(card7);
-      if (choice === "next" ? advanceRound(next, hub, Date.now()) : choose(next, owner.id, choice, Date.now())) setCard7(next);
+      if (choice === "next") return requestLaunch(hub, true);
+      if (typeof choice === "object" && "swapSelection" in choice) {
+        setCard7({ ...next, selection: choice.swapSelection ?? undefined, selectedAt: Date.now() });
+      } else if (choose(next, owner.id, choice, Date.now())) {
+        delete next.selection;
+        delete next.selectedAt;
+        setCard7(next);
+      }
     }} />;
   return <main className="home-page" data-theme={theme} data-game={hub.gameId} data-hub-lobby>
     <header className="top-bar home-top-bar"><div className="brand"><HomeLogo game={selectedGame(hub.gameId)} /></div>{settings}</header>
@@ -290,7 +346,7 @@ export default function OfflineHub({ initial, online, settings, navigate, onClos
       {storageNotice}
       <HubLobby hub={hub} playerId={owner.id} connected isHost awaitingPeers={false} usingRelay={false} offline
         canStart={hub.players.length >= 2} navigate={navigate} onSeconds={seconds => setHub({ ...hub, seconds })}
-        onStart={() => hub.gameId === "card7" ? setCard7(createCard7(hub, Date.now())) : begin({ ...hub, gameStarted: true })}
+        onStart={() => hub.gameId === "card7" ? requestLaunch(hub) : begin({ ...hub, gameStarted: true })}
         onLeave={() => { void close(); }} onAddBot={addBot} onUpdate={(variants, endThreshold, options) => {
           setHub((current) => applyOptions({ ...current, variants, endThreshold }, options));
         }} onCycleBotDifficulty={cycleDifficulty} onRemove={removeBot} onDecision={() => {}} />

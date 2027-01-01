@@ -78,7 +78,8 @@ test("le Hub privé réserve les admissions à l’hôte et ferme la file au lan
     await expect(guest.getByRole("button", { name: "Bot standard", exact: true })).toBeDisabled();
     await expect(guest.getByText("Aucune demande en attente", { exact: true })).toBeVisible();
     await host.getByRole("button", { name: `Gérer ${guestName("InvitePrive")}`, exact: true }).click();
-    await host.getByRole("button", { name: "Éjecter du Hub" }).click();
+    await host.getByRole("button", { name: "Retirer", exact:true }).click();
+    await host.getByRole("button", { name: "Confirmer", exact:true }).click();
     await expect(guest.getByText("L’hôte t’a retiré de la table.")).toBeVisible();
     await requestAdmission(guest);
     await host.getByRole("button", { name: `Accepter ${guestName("InvitePrive")}` }).click();
@@ -138,9 +139,10 @@ test("une longue file privée affiche les demandes récentes en premier et les a
     const privateSetting = host.getByRole("button", { name: "Hub Privé" });
     const start = host.getByRole("button", { name: "Lancer la partie" });
     const cancel = host.getByRole("button", { name: "Annuler", exact: true });
-    await expect(start).toBeDisabled();
-    await expect(start).toHaveCSS("background-color", "rgb(213, 225, 215)");
-    await host.screenshot({ path: testInfo.outputPath("lancement-hub-desactive.png") });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await host.screenshot({ path: testInfo.outputPath("lancement-hub-solo.png") });
+    await host.getByRole("button", { name: "Attendre d’autres joueurs" }).click();
     await privateSetting.click();
     await expect(privateSetting).toHaveAttribute("aria-pressed", "true");
     await host.getByRole("button", { name: "Ajouter un bot" }).click();

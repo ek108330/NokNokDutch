@@ -19,24 +19,24 @@ test("le bilan garde les totaux du jeu, le score du bot sorti et l’égalité f
   const bot = { id: "botanic", pseudo: "Botanic", isBot: true as const, totalScore: 0 };
   const newcomer = { id: "dana", pseudo: "Dana", connected: true };
   const roster = [players[0], players[1], bot];
-  const initial = logDeal(createRound(roster, DEFAULT_VARIANTS, 20), 0);
+  const initial = logDeal(createRound(roster, DEFAULT_VARIANTS, 15), 0);
   const first = finishRound({ ...initial, phase: "playing", players: initial.players.map((player) => ({
     ...player, hasLeft: player.id === bot.id,
     cards: player.id === bot.id ? [{ id: "hearts-K", rank: "K", suit: "hearts" }] : [{ id: "spades-5", rank: "5", suit: "spades" }],
   })) }, 100);
   const second = startNextRound(first, 1, [{ ...players[0], connected: true }, { ...players[1], connected: true }, newcomer], 200);
   const final = finishRound({ ...second, phase: "playing", players: second.players.map((player) => ({
-    ...player, cards: player.id === newcomer.id ? [{ id: "clubs-8", rank: "8", suit: "clubs" }] : [{ id: "clubs-10", rank: "10", suit: "clubs" }],
+    ...player, cards: player.id === newcomer.id ? [{ id: "clubs-Q", rank: "Q", suit: "clubs" }] : [{ id: "clubs-10", rank: "10", suit: "clubs" }],
   })) }, 300);
   const result = getRoundResultView(final)!;
-  assert.deepEqual(result.players.map(({ id, totalScore }) => [id, totalScore]).sort(), [["alice", 15], ["bob", 15], ["dana", 21]]);
+  assert.deepEqual(result.players.map(({ id, totalScore }) => [id, totalScore]).sort(), [["alice", 15], ["bob", 15], ["dana", 17]]);
   assert.deepEqual(result.departed.map(({ id, totalScore }) => [id, totalScore]), [[bot.id, 13]]);
   const finished = matchStatistics(final.journal, "finished");
   assert.deepEqual(finished.players.map(({ id, rounds, scoreSum, total, rank }) => [id, rounds, scoreSum, total, rank]), [
-    ["alice", 2, 15, 15, 1], ["bob", 2, 15, 15, 1], [bot.id, 1, 13, 13, undefined], ["dana", 1, 8, 21, 3],
+    ["alice", 2, 15, 15, 1], ["bob", 2, 15, 15, 1], [bot.id, 1, 13, 13, undefined], ["dana", 1, 12, 17, 3],
   ]);
   const stopped = matchStatistics(final.journal, "interrupted");
-  assert.deepEqual(stopped.players.map(({ id, total }) => [id, total]), [["alice", 15], ["bob", 15], [bot.id, 13], ["dana", 21]]);
+  assert.deepEqual(stopped.players.map(({ id, total }) => [id, total]), [["alice", 15], ["bob", 15], [bot.id, 13], ["dana", 17]]);
 });
 
 test("les bilans mixtes excluent entièrement les actions et résultats non classés", () => {

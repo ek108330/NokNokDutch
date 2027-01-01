@@ -264,7 +264,7 @@ export default function GameTable({
         const pseudo = profile?.pseudo ?? (!anonymous && member?.isBot ? hubPlayerName(theme, member) : player.pseudo);
         const name = anonymous || member?.isBot ? pseudo : tablePlayerName(pseudo, member?.accountId);
         const rating = anonymous ? profile?.rating : member?.isBot ? undefined : member?.rating;
-        const showCredentials = anonymous || !disconnected && (member?.accountId || member?.isBot || member?.initials);
+        const showCredentials = anonymous || member?.accountId || member?.isBot || member?.initials;
         const connectionNotice = disconnected && <span className="table-disconnected" role="img" aria-label="Déconnecté" title="Déconnecté">
           <WifiOff size={15} aria-hidden="true" />
         </span>;
@@ -276,7 +276,7 @@ export default function GameTable({
         const slot = played?.slot;
         return (
           <div className={`table-player position-${position}${active ? " is-active-player" : ""}`} key={player.id} data-hand-player={player.id}
-            data-gift-recipient={giveToPlayer ? player.id : undefined}>
+            data-disconnected={disconnected || undefined} data-gift-recipient={giveToPlayer ? player.id : undefined}>
             <div className="player-name">
               <span className="player-identity">
                 {showCredentials ? <span className="player-credentials">

@@ -11,6 +11,7 @@ export type OfflineIdentity = { id: string; name: string; avatarStyle?: number; 
 export type OfflineTable = {
   queuedRounds?: number;
   card7?: import("../../../shared/card7/engine").Game;
+  aliases?: import("../game/gameTypes").AnonymousProfiles;
   localOnly?: boolean;
   hub: Hub;
   owner: OfflineIdentity;

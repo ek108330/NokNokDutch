@@ -82,7 +82,7 @@ export function beginPlay(state: GameState, now: number, random = Math.random) {
   const activePlayers = state.players.filter(({ hasLeft }) => !hasLeft);
   const first = activePlayers.find(({ id }) => id === state.openingPlayerId) ??
     activePlayers[Math.floor(random() * activePlayers.length)];
-  if (!first) return state;
+  if (!first) return finishRound({ ...state, phase: "playing" }, now);
 
   return startTurn({
     ...state,
@@ -120,7 +120,7 @@ function moveToNextPlayer(state: GameState, turn: Turn, now: number, discarded: 
   }
   const nextId = activeOrder[0];
   return nextId ? startTurn(state, nextId, turn.number + 1, now)
-    : { ...state, currentPlayerId: null, turn: null };
+    : finishRound(state, now);
 }
 
 function completeTurn(state: GameState, turn: Turn, now: number, discarded: boolean, swapped = false): GameState {
@@ -266,7 +266,7 @@ function skipTurn(state: GameState, turn: Turn, now: number, departing = false):
 
 export function applyDepartures(state: GameState, presentIds: ReadonlySet<string>, now: number): GameState {
   const players = state.players.map((player) => {
-    const hasLeft = !presentIds.has(player.id);
+    const hasLeft = player.hasLeft || !presentIds.has(player.id);
     return hasLeft === player.hasLeft ? player : { ...player, hasLeft };
   });
   if (players.every((player, index) => player === state.players[index])) return state;

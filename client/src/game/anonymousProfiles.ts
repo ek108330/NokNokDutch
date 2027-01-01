@@ -32,11 +32,12 @@ function draw<T>(choices: readonly T[]): T {
   return choices[Math.floor(bits * choices.length / 2 ** 32)];
 }
 
-export function dealAnonymousProfiles(players: readonly Pick<GamePlayer, "id">[], previous?: AnonymousProfiles): AnonymousProfiles {
-  const usedNames = new Set<string>();
-  const usedStyles = new Set<number>();
+export function dealAnonymousProfiles(players: readonly Pick<GamePlayer, "id">[], previous?: AnonymousProfiles, kept?: AnonymousProfiles): AnonymousProfiles {
+  const usedNames = new Set(Object.values(kept ?? {}).map(p => p.pseudo));
+  const usedStyles = new Set(Object.values(kept ?? {}).map(p => p.avatarStyle));
 
   return Object.fromEntries(players.map(({ id }) => {
+    if (kept?.[id]) return [id, kept[id]];
     const last = previous?.[id];
     const pseudo = draw(anonymousNames.filter((name) => name !== last?.pseudo && !usedNames.has(name)));
     const avatarStyle = draw(avatarStyles.filter((style) => style !== last?.avatarStyle && !usedStyles.has(style)));

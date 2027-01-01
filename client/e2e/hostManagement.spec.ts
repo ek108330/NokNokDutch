@@ -40,7 +40,7 @@ test("les tuiles ouvrent le profil invité et la commande de gestion reste rése
     await expect(dialog).toHaveCount(0);
     await tile.click({ position: { x: 2, y: 12 } });
     await expect(dialog).toContainText("Invité · Connecté");
-    await expect(dialog.getByRole("button", { name: "Éjecter du Hub" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Retirer" })).toHaveCount(0);
     await host.keyboard.press("Escape");
     await manage.click();
     await expect(dialog).toBeVisible();
@@ -49,9 +49,12 @@ test("les tuiles ouvrent le profil invité et la commande de gestion reste rése
     await expect(dialog).toHaveCount(0);
     await expect(manage).toBeFocused();
     await manage.click();
-    await dialog.getByRole("button", { name: "Éjecter du Hub" }).click();
+    await dialog.getByRole("button", { name: "Retirer" }).click();
+    await dialog.getByRole("button", { name: "Confirmer" }).click();
     await expect(guest.getByRole("status").filter({ hasText: "L’hôte t’a retiré de la table." })).toBeVisible();
-    await expect(start).toBeDisabled();
+    await expect(start).toBeEnabled();
+    await start.click();
+    await host.getByRole("button", { name: "Attendre d’autres joueurs" }).click();
     await expect(roster.getByRole("listitem")).toHaveCount(1);
     await host.getByRole("button", { name: "Annuler", exact: true }).click();
     await expect(guest.getByText(`Hub de ${guestName("AliceSalon")}`, { exact: true })).toHaveCount(0);

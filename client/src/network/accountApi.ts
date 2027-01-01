@@ -111,6 +111,7 @@ export const readFriends = (signal?: AbortSignal) => request<FriendsList>("/frie
 const friendPath = (id: string) => `/friends/${encodeURIComponent(id)}`;
 export const readFriendship = (id: string, signal?: AbortSignal) =>
   request<{ relationship: Friendship }>(friendPath(id), { signal });
+export const declineFriendship = (id: string) => request(friendPath(id) + "?pending=1", { method: "DELETE" });
 export const updateFriendship = (id: string, action: "request" | "accept" | "remove") =>
   request<{ relationship: Friendship }>(friendPath(id), action === "remove" ? { method: "DELETE" } :
     { method: "POST", body: JSON.stringify({ action }) });

@@ -17,4 +17,5 @@ export type OutgoingInvitation = { friendId: string; state: "sent" | "refused" |
 export type FriendsList = {
   friends: (FriendPlayer & FriendPresence)[];
   incoming: FriendPlayer[];
+  outgoing?: string[];
 };

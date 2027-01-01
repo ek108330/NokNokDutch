@@ -65,14 +65,25 @@ export function finishRound(state: GameState, now: number, emptyHandPlayerId: st
       scoreHistory: [...player.scoreHistory, totalScore].slice(-GAME_CONFIG.scoring.historyLength),
     };
   });
+  const departedScores = { ...state.departedScores };
+  const eligible = players.map(({ id, totalScore }) => ({ id, totalScore }));
+  const worst = Math.max(...scored);
+  for (const [id, score] of Object.entries(departedScores)) {
+    if (!score.absent) continue;
+    const totalScore = score.totalScore + worst;
+    departedScores[id] = { ...score, totalScore, imputed: worst,
+      scoreHistory: [...score.scoreHistory, totalScore].slice(-GAME_CONFIG.scoring.historyLength) };
+    eligible.push({ id, totalScore });
+  }
   const threshold = state.endThreshold;
-  const gameEnded = threshold !== null && players.some(({ totalScore }) => totalScore >= threshold);
-  const lowestTotal = Math.min(...players.map(({ totalScore }) => totalScore));
-  const gameWinnerIds = gameEnded ? players.filter(({ totalScore }) => totalScore === lowestTotal).map(({ id }) => id) : [];
+  const gameEnded = threshold !== null && eligible.some(({ totalScore }) => totalScore >= threshold);
+  const lowestTotal = Math.min(...eligible.map(({ totalScore }) => totalScore));
+  const gameWinnerIds = gameEnded ? eligible.filter(({ totalScore }) => totalScore === lowestTotal).map(({ id }) => id) : [];
 
   const next: GameState = {
     ...state,
     phase: "results",
+    departedScores,
     cardMotion: state.cardMotion?.at === now ? state.cardMotion : undefined,
     phaseDeadline: gameEnded ? null : now + GAME_CONFIG.round.resultsMs,
     currentPlayerId: null,
@@ -89,6 +100,7 @@ export function finishRound(state: GameState, now: number, emptyHandPlayerId: st
   };
   return logMatch(next, now, {
     kind: "round-result", announcer: dutchAnnouncerId, dutchPenalty, winners: winnerIds, emptyHand: emptyHandPlayerId,
+    imputed: Object.entries(departedScores).flatMap(([id, s]) => s.absent ? [{ id, total: s.totalScore }] : []),
     scores: players.map(({ id, roundScore, totalScore, hasLeft }, index) => ({
       id, score: roundScore, base: baseScores[index].points, total: totalScore, left: hasLeft,
       remainingCards: baseScores[index].remainingCards, blackKingsInHand: baseScores[index].blackKingsInHand,
@@ -101,7 +113,10 @@ export function getRoundResultView(state: GameState, includeHands = true) {
   return {
     ...state.result,
     endThreshold: state.endThreshold,
-    departed: state.result.gameWinnerIds.length ? Object.entries(state.departedScores ?? {}).map(
+    absent: Object.entries(state.departedScores ?? {}).flatMap(([id, s]) => s.absent ? [{
+      id, pseudo: s.displayName ?? "Joueur", totalScore: s.totalScore, imputed: s.imputed,
+    }] : []),
+    departed: state.result.gameWinnerIds.length ? Object.entries(state.departedScores ?? {}).filter(([, s]) => !s.absent).map(
       ([id, { displayName, totalScore, anonymous }]) => ({
         id, totalScore, anonymous, name: state.anonymousProfiles && !anonymous ? "Joueur parti" : displayName ?? "Joueur parti",
       })) : [],

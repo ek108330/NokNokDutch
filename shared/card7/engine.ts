@@ -30,6 +30,11 @@ type Result = { six?: boolean; voluntary?: boolean; stats: Player["stats"]; bonu
 export const goals = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] as const;
 type Settings = { goal: typeof goals[number]; seconds: 15 | 30 | 45 | 60 };
 export type Game = {
+  selection?: number;
+  selectedAt?: number;
+  visits?: Record<string, number>;
+  reserved?: Record<string, number>;
+  departed?: Record<string, number>;
   roundStarted?: number;
   deckOffset?: number;
   panelUntil?: number;
@@ -180,13 +185,13 @@ function finishRound(game: Game) {
       stats: player.stats, hadChance, bonusPoints: bonus, bonus: !!bonus, id: player.id, status: player.status, points, total: player.total };
   });
   game.history.push(results);
-  const remaining = results.filter(result => result.status !== "left");
-  const survivors = remaining.filter(result => result.status !== "out");
+  const survivors = results.filter(result => result.status !== "out" && result.status !== "left");
   const bestRound = Math.max(...survivors.map(result => result.points));
   game.roundWinners = survivors.filter(result => result.points === bestRound).map(result => result.id);
-  const best = Math.max(...remaining.map(result => result.total));
-  game.phase = best >= game.settings.goal ? "finished" : "results";
-  if (game.phase === "finished") game.winners = remaining.filter(result => result.total === best).map(result => result.id);
+  const eligible = [...results, ...Object.entries(game.reserved ?? {}).map(([id,total]) => ({ id, total }))];
+  const best = Math.max(...eligible.map(result => result.total));
+  game.phase = results.some(row => row.total >= game.settings.goal) ? "finished" : "results";
+  if (game.phase === "finished") game.winners = eligible.filter(result => result.total === best).map(result => result.id);
 }
 
 function receiveNumber(game: Game, seat: number, card: Extract<Card, { kind: "number" }>, source?: number, forced = false) {
@@ -273,6 +278,7 @@ function refill(game: Game, random: () => number) {
 }
 
 function resolve(game: Game, now: number, random: () => number) {
+  if (![15, 30, 45, 60].includes(game.settings.seconds)) game.settings.seconds = 30;
   const deadline = now + game.settings.seconds * 1000;
   while (game.phase === "playing" && !game.decision) {
     if (!game.players.some(player => player.status === "active")) return finishRound(game);
@@ -314,14 +320,16 @@ function resolve(game: Game, now: number, random: () => number) {
 }
 
 // Only the authoritative clock may issue timeout commands.
-export function play(game: Game, command: Command, now: number, random: () => number): boolean {
+export function play(game: Game, command: Command, now: number, random: () => number, selected?: number): boolean {
   const decision = game.decision;
   if (!decision || game.phase !== "playing" || game.version !== command.version ||
       game.players[decision.seat].id !== command.playerId ||
       (command.action === "timeout") !== (now >= decision.deadline)) return false;
   const { targetCard, seat } = decision;
   if (targetCard?.kind === "swap") {
-    const choices = swaps(game);
+    const pairs = swaps(game);
+    const matching = pairs.filter(c => c.give === selected || c.take === selected);
+    const choices = command.action === "timeout" && matching.length ? matching : pairs;
     const swap = command.action === "timeout" ? choices[Math.floor(random() * choices.length)] :
       command.action === "swap" && choices.find(c => c.targetId === command.targetId && c.give === command.give && c.take === command.take);
     if (!swap) return false;
@@ -375,10 +383,17 @@ export function leave(game: Game, id: string, now: number, random: () => number,
     player.status = "left";
     return true;
   }
+  // A stopped or eliminated hand is already final.
+  if (player.status !== "active") return false;
   game.motion = { at: now, moves: [] };
   player.status = "left";
+  game.stack = game.stack.filter(task => {
+    if (game.players[task.seat] !== player) return true;
+    if (task.deferred) game.discard.push(...task.deferred);
+    return false;
+  });
   game.version++;
-  const abandoned = game.players.filter(item => item.status !== "left").length < (allowSolo ? 1 : 2);
+  const abandoned = !allowSolo && game.players.filter(item => item.status !== "left").length < 2;
   const decision = game.decision;
   if (decision && (abandoned || game.players[decision.seat] === player || (decision.targetCard && !targets(game).length))) {
     if (decision.targetCard) {
@@ -400,10 +415,10 @@ export function leave(game: Game, id: string, now: number, random: () => number,
   return true;
 }
 
-export function nextRound(game: Game, now: number, random: () => number, arrivals: string[] = []) {
+export function nextRound(game: Game, now: number, random: () => number, arrivals: string[] = [], totals?: Map<string, number>) {
   if (game.phase !== "results") return false;
-  const seats = game.players.filter(player => player.status !== "left");
-  if (!seats.length || seats.length + arrivals.length < 2 || seats.length + arrivals.length > 6 || new Set(arrivals).size !== arrivals.length ||
+  const seats = game.players.filter(player => player.status !== "left" && (!totals || totals.has(player.id)));
+  if (seats.length + arrivals.length < 2 || seats.length + arrivals.length > 6 || new Set(arrivals).size !== arrivals.length ||
       arrivals.some(id => !id || seats.some(player => player.id === id))) return false;
   game.motion = { at: now, moves: [] };
   for (const player of game.players) {
@@ -420,7 +435,9 @@ export function nextRound(game: Game, now: number, random: () => number, arrival
   delete game.deckOffset;
   delete game.panelUntil;
   game.players = seats;
-  for (const id of arrivals) seats.push({ id, status: "active", drawn: false, cards: [], total: 0, stats: counters() });
+  const initial = seats.length ? Math.min(...seats.map(p => p.total)) : 0;
+  for (const id of arrivals) seats.push({ id, status: "active", drawn: false, cards: [], total: totals?.get(id) ?? initial, stats: counters() });
+  if (totals) for (const seat of seats) seat.total = totals.get(seat.id)!;
   game.phase = "playing";
   game.roundWinners = [];
   game.version++;

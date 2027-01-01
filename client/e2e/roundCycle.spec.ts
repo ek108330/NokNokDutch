@@ -60,7 +60,7 @@ async function finishWithDutch(first: Page, last: Page) {
 test("le dernier joueur reprend la manche avec un seul bot après le transfert du Hub", async ({ page: host, browser, baseURL }, testInfo) => {
   test.setTimeout(75_000);
   const guest = await browser.newPage({ baseURL, viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
-  const notice = "Dernier en lice ? Un bot sera ajouté à la manche suivante.";
+  const notice = "Vous êtes actuellement le seul joueur disponible. Souhaitez-vous ajouter un bot pour poursuivre la partie ?";
   try {
     await host.addInitScript(() => { window.confirm = () => false; });
     await fixDeckOrder(host);
@@ -83,8 +83,9 @@ test("le dernier joueur reprend la manche avec un seul bot après le transfert d
 
     await quit.click();
     await resolveTableDeparture(host,true,"recap");
-    await expect(host.locator(".recap-scroll li")).toContainText("1 manche");
-    await host.getByRole("button",{name:"Retour à l’accueil"}).click();
+    await expect(host.locator(".archive-screen")).toContainText("Statistiques de la partie");
+    await host.getByRole("link",{name:"Retour à l’accueil"}).click();
+    await next(guest).click();
     await expect(guest.getByText(notice, { exact: true })).toBeVisible();
     await expect(host.getByRole("button", { name: "Créer un Hub" })).toBeVisible();
     const join = host.locator(".hub-item").filter({ hasText: `Hub de ${guestName("InviteReprise")}` })
@@ -97,11 +98,10 @@ test("le dernier joueur reprend la manche avec un seul bot après le transfert d
     await resolveTableDeparture(host, false);
     await expect(settings).toBeVisible();
     await settings.getByRole("button", { name: "Quitter la table" }).click();
-    await resolveTableDeparture(host,true,"recap");
-    await expect(host.locator(".recap-scroll li")).toHaveCount(0);
-    await expect(host.locator(".recap-scroll")).toContainText("aucune manche");
-    await host.getByRole("button",{name:"Retour à l’accueil"}).click();
+    await resolveTableDeparture(host);
+    await next(guest).click();
     await expect(guest.getByText(notice, { exact: true })).toBeVisible();
+    await guest.getByRole("button",{ name:"Attendre d’autres joueurs" }).click();
     await expect(next(guest)).toBeEnabled();
 
     const [quitBox, nextBox] = await Promise.all([
@@ -116,6 +116,9 @@ test("le dernier joueur reprend la manche avec un seul bot après le transfert d
     await guest.screenshot({ path: testInfo.outputPath("reprise-bot-paysage.png"), scale: "css" });
     await guest.setViewportSize({ width: 360, height: 780 });
     await expect(next(guest)).toBeEnabled();
+    await next(guest).click();
+    await guest.getByRole("dialog").getByRole("button",{name:"Ajouter un bot"}).click();
+    await expect(guest.getByText(notice)).toHaveCount(0);
     await next(guest).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect(guest.getByRole("progressbar", { name: "Manche suivante dans" })).toBeVisible();
     await expect(guest.getByRole("region", { name: "Distribution des cartes" })).toBeVisible();
@@ -611,9 +614,8 @@ test("la table couronne les deux joueurs à égalité au début de la manche sui
     await expect(removeBot).toBeVisible();
     await host.screenshot({ path: testInfo.outputPath("gestion-table-depuis-options.png") });
     await removeBot.click();
-    const removal = host.getByRole("dialog", { name: /^Retirer Bot / });
-    await removal.getByRole("button", { name: "Confirmer le retrait" }).click();
-    await expect(removal).toBeHidden();
+    await expect(removeBot).toHaveCount(0);
+    await management.getByRole("button", { name:"Fermer", exact:true }).click();
 
     for (const page of [host, guest, last]) {
       await page.evaluate(() => {

@@ -1,3 +1,8 @@
+import { FriendAlerts, RemovalRecovery } from "./ui/TableActions";
+import { TableActions } from "./ui/useResultActions";
+import { LaunchCountdown } from "./ui/LaunchCountdown";
+import type { SavedMatch } from "../../shared/statistics";
+import { available, canDeal, sameVisit } from "../../shared/participants";
 import { Card7Progress } from "./ui/Card7Progress";
 import { Card7Table } from "./ui/Card7";
 import TableRecap from "./ui/TableRecap";
@@ -29,7 +34,7 @@ import type { FriendHubInvitation, FriendPresence } from "../../shared/friends";
 import type { RewardRound } from "../../shared/rewardTypes";
 import { createRound } from "./game/createRound";
 import { anonymousThemeName, dealAnonymousProfiles } from "./game/anonymousProfiles";
-import { resumeGameClock, shiftGameClock } from "./game/gameClock";
+import { resumeGameClock, restoreGameClock } from "./game/gameClock";
 import { deserializeGame, serializeGame } from "./game/gamePersistence";
 import { scheduleNextRound } from "./game/roundCycle";
 import { applyDepartures } from "./game/turn";
@@ -109,7 +114,7 @@ function roundBoundary(state: HostRound["state"]) {
 }
 
 function prepareGame(hub: Hub) {
-  const initial = createRound(hub.players.map(({ id, pseudo, accountId, isBot }) => ({ id, pseudo, accountId, isBot, totalScore: 0 })),
+  const initial = createRound(hub.players.filter(available).map(({ id, pseudo, accountId, isBot, visit }) => ({ id, pseudo, accountId, isBot, visit, totalScore: 0 })),
     hub.variants, hub.endThreshold, 1, Math.random, true);
   const state = { ...initial, isUnranked: hub.isUnranked,
     ...(hub.isAnonymous && { anonymousProfiles: dealAnonymousProfiles(initial.players) }) };
@@ -161,7 +166,9 @@ function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineModePending, setOfflineModePending] = useState(false);
   const [offlineTable, setOfflineTable] = useState<OfflineTable>();
-  const [recapArchive, setRecapArchive] = useState<string>();
+  const [dutchSnapshot, setDutchSnapshot] = useState<SavedMatch>();
+  const claimed = useRef(false);
+  const exitArchive = useRef<string>(undefined);
   const [offlineManagement, setOfflineManagement] = useState<HubManagementOptions>();
   const [legacyOffline, setLegacyOffline] = useState(false);
   const offlineEndGame = useRef<(() => Promise<boolean>) | null>(null);
@@ -380,7 +387,7 @@ function App() {
 
   const peers = useHubPeers(card7 && !currentHub?.authoritative ? null : currentHub, playerId, networkReady);
   const awaitingPeers = !card7 && import.meta.env.VITE_LEGACY_HUB_GAMEPLAY === "1" && !!currentHub && !currentHub.gameStarted &&
-    currentHub.players.some(({ id, isBot }) => !isBot && id !== currentHub.hostId && (playerId === currentHub.hostId
+    currentHub.players.some(({ id, isBot, connected }) => connected && !isBot && id !== currentHub.hostId && (playerId === currentHub.hostId
       ? !peers.connectedPeers.includes(id) : !peers.hostConnected));
 
   const navigate = useCallback((destination: string) => {
@@ -503,6 +510,7 @@ function App() {
       avatarSyncAccount.current = undefined;
       setCachedAccount(undefined);
     }
+    claimed.current = false;
     setAccountSession(next);
     if (accountForEditor?.id === next.account?.id) return;
     resetSession();
@@ -525,6 +533,7 @@ function App() {
       lockAvatarAccount(id);
       return { ...(accountSession ?? { enabled: true }), account: null };
     }
+    if (hubRef.current && !await leaveHub(hubRef.current)) throw new Error("Impossible de quitter la table.");
     const next = await signOut(id);
     try { lockAvatarAccount(); } catch { /* The server has already revoked the session. */ }
     return next;
@@ -726,7 +735,8 @@ function App() {
       if (sessionRef.current && sessionRef.current.hubId !== hub.id) clearTable();
       if (!sessionRef.current) {
         enterVisit(hub.id, session.playerId, hub.gameNumber, hub.resultsRound);
-        setRecapArchive(undefined);
+        setDutchSnapshot(undefined);
+        exitArchive.current = undefined;
       }
       const match = hub.gameStarted && hub.tracked && hub.gameId !== "card7" ? `${hub.id}:${hub.gameNumber}` : undefined;
       if (match && !hub.players.find(({ id }) => id === session.playerId)?.accountId) rememberGuestMatch(match, session.token);
@@ -745,16 +755,19 @@ function App() {
       setServerUnavailable(false);
       const saved = sessionRef.current;
       if (!saved) {
+        if (!claimed.current) socket.emit("hub:claim");
+        claimed.current = true;
         storeReady(true);
         return;
       }
+      claimed.current = true;
       const connectionId = socket.id;
       const tryResume = async () => {
         if (saved.isHost && hostRoundRef.current?.hubId !== saved.hubId) {
           const checkpoint = await readHandoff().catch(() => undefined);
           if (checkpoint?.hubId === saved.hubId && (!saved.matchId || saved.matchId === `${saved.hubId}:${checkpoint.gameNumber}`) &&
               socket.connected && socket.id === connectionId && sessionRef.current?.token === saved.token) {
-            const state = shiftGameClock(deserializeGame(checkpoint.state), performance.now() - checkpoint.clock);
+            const state = restoreGameClock(deserializeGame(checkpoint.state), checkpoint.clock, performance.now());
             storeHostRound({ hubId: checkpoint.hubId, gameNumber: checkpoint.gameNumber, state });
           }
         }
@@ -762,6 +775,7 @@ function App() {
         socket.timeout(5_000).emit("hub:resume", {
           hubId: saved.hubId,
           token: saved.token,
+          lease: saved.lease,
           hasHostState: hostRoundRef.current?.hubId === saved.hubId,
         }, (error: Error | null, membership: HubMembership | null, serverTime: number) => {
           if (!socket.connected || socket.id !== connectionId || sessionRef.current?.token !== saved.token) return;
@@ -870,7 +884,7 @@ function App() {
       if (leaving.current) {
         if (matchId) {
           if (guest) rememberGuestMatch(matchId, saved.token);
-          setRecapArchive(tableSummary ? tableSummaryPath(matchId) : matchPath(matchId));
+          exitArchive.current = tableSummary ? tableSummaryPath(matchId) : matchPath(matchId);
         }
         return;
       }
@@ -898,6 +912,11 @@ function App() {
     socket.on("hub:admission", onAdmission);
     socket.on("hub:created", acceptMembership);
     socket.on("hub:joined", acceptMembership);
+    function replaced() {
+      clearTable();
+      setSessionNotice("La partie est ouverte sur un autre appareil.");
+    }
+    socket.on("hub:replaced", replaced);
     socket.on("hub:reserved", setReservedHub);
     let active = true;
     const connect = () => {
@@ -929,6 +948,7 @@ function App() {
       socket.off("hub:admission", onAdmission);
       socket.off("hub:created", acceptMembership);
       socket.off("hub:joined", acceptMembership);
+      socket.off("hub:replaced", replaced);
       socket.off("hub:reserved", setReservedHub);
       window.removeEventListener("online", connect);
       window.removeEventListener("offline", disconnectFromServer);
@@ -971,8 +991,12 @@ function App() {
   const roundGameNumber = hostRound?.gameNumber;
   useEffect(() => {
     if (!networkReady || !roundNumber || !roundVariants) return;
+    const state = hostRoundRef.current?.state;
     socket.emit("hub:round-variants", { hubId: roundHubId, gameNumber: roundGameNumber, roundNumber,
-      variants: roundVariants, seats: hostRoundRef.current?.state.players.filter(p => !p.hasLeft).map(p => p.id) });
+      variants: roundVariants, seats: state?.players.filter(p => !p.hasLeft).map(p => p.id),
+      ...(state?.journal && hubRef.current?.gameStarted && !hubRef.current.authoritative && {
+        summary: matchStatistics(state.journal, state.result?.gameWinnerIds.length ? "finished" : "interrupted", true),
+      }) });
     if (roundPhase === "results") {
       socket.emit("hub:round-results", { hubId: roundHubId, gameNumber: roundGameNumber, roundNumber });
     }
@@ -1165,19 +1189,31 @@ function App() {
       if (!socket.connected || hubRef.current?.id !== hub.id || hubRef.current.gameNumber !== hub.gameNumber) return false;
       const id = sessionRef.current?.playerId;
       if (!id) return false;
-      setRecapArchive(undefined);
+      exitArchive.current = undefined;
+      let snapshot: SavedMatch | undefined;
       const matches = await new Promise<TableMatch[] | null>((resolve, reject) => socket.timeout(8_000).emit("hub:leave", {
         hubId: hub.id,
         gameNumber: hub.gameNumber,
         backup,
         ...(activeHost && round?.state.journal && matchClosure(round, hub, "interrupted")),
-      }, (error: Error | null, accepted: boolean, server?: TableMatch[]) => {
+      }, (error: Error | null, accepted: boolean, server?: TableMatch[], report?: SavedMatch) => {
+        snapshot = report;
         if (error) reject(error);
         else resolve(accepted ? server ?? [] : null);
       }));
       if (matches && hubRef.current?.id === hub.id) clearTable();
       if (!matches && hubRef.current?.id === hub.id) return false;
+      if (hub.gameId !== "card7" && hub.gameStarted) {
+        if (hub.tracked && hub.gameFinished) exitArchive.current = tableSummaryPath(`${hub.id}:${hub.gameNumber}`);
+        else if (snapshot && !round?.state.journal) setDutchSnapshot(snapshot);
+        else if (round?.state.journal) setDutchSnapshot({ id: hub.id, startedAt: hub.createdAt, endedAt: Date.now(),
+          ...matchStatistics(round.state.journal, hub.gameFinished ? "finished" : "interrupted", false, round.previousGames) });
+      }
       finishVisit(hub.id, id, hub.gameStarted, matches ?? []);
+      if (hub.gameId !== "card7" && exitArchive.current) {
+        setRecap(null);
+        navigate(exitArchive.current);
+      }
       return true;
     } catch {
       return hubRef.current?.id !== hub.id;
@@ -1221,16 +1257,19 @@ function App() {
     ? () => currentHub.tracked && !currentHub.authoritative && hostRound?.state.journal
       ? publishMatch("interrupted") : socket.emit("hub:interrupt", { hubId: currentHub.id }) : undefined;
   const anonymousProfiles = hostRound?.state.anonymousProfiles;
-  const management = currentHub && networkReady && currentHub.hostId === playerId && !currentHub.gameFinished &&
-    !hostRound?.state.result?.gameWinnerIds.length ? {
+  const masked = currentHub?.isAnonymous && currentHub.card7?.phase === "playing";
+  const launching = !!(currentHub?.countdownAt || currentHub?.restartAt || currentHub?.startingRound);
+  const management = currentHub && networkReady && currentHub.hostId === playerId && !launching ? {
+    masked,
     botDifficulty: currentHub.botDifficulty,
     members: currentHub.players.map((player) => {
       const profile = anonymousProfiles?.[player.id];
-      return { ...player, pseudo: profile ? anonymousThemeName(theme, profile.pseudo) : hubPlayerName(theme, player) };
+      return { ...player, pseudo: masked ? player.pseudo : profile ? anonymousThemeName(theme, profile.pseudo) : hubPlayerName(theme, player) };
     }),
-    onRemove: (playerId: string) => socket.emit("hub:remove-guest", { hubId: currentHub.id, playerId }),
-    onAddBot: currentHub.players.length < currentHub.maxPlayers && !currentHub.restartAt && !currentHub.hostPause && !currentHub.seatingFriends
-      ? () => socket.emit("hub:add-bot", { hubId: currentHub.id }) : undefined,
+    onRemove: (playerId: string) => socket.emit("hub:remove-guest", { hubId: currentHub.id, playerId,
+      visit: currentHub.players.find(p => p.id === playerId)?.visit ?? 1 }),
+    onAddBot: currentHub.players.length < currentHub.maxPlayers && !currentHub.restartAt && !currentHub.hostPause && !currentHub.seatingFriends && currentHub.card7?.phase !== "playing"
+      ? (solo = false) => socket.emit("hub:add-bot", { hubId: currentHub.id, gameNumber: currentHub.gameNumber, solo }) : undefined,
   } : undefined;
 
   function canJoinHub(hub: HubListing) {
@@ -1260,8 +1299,10 @@ function App() {
 
   function renderScreen() {
     if (recap && card7Recap) return <Card7Recap stats={card7Recap} onHome={() => { setRecap(null); navigate("/"); }} />;
-    if (recap) return <TableRecap matches={recap} onHome={() => { setRecap(null); navigate("/"); }}
-      onArchive={recapArchive ? () => { setRecap(null); navigate(recapArchive); } : undefined} />;
+    if (recap && dutchSnapshot) return deferScreen(<MatchArchive
+      id={dutchSnapshot.id} snapshot={dutchSnapshot} tableSummary={false}
+      navigate={next => { setRecap(null); setDutchSnapshot(undefined); navigate(next); }} backToTable={false} />);
+    if (recap) return <TableRecap matches={recap} onHome={() => { setRecap(null); navigate("/"); }} />;
     if (accountSession?.tournamentPilot && !account && onlineSignal && !serverUnavailable) {
       return <TournamentPilotSignIn onSignIn={(next) => {
         changeAccount(next);
@@ -1269,8 +1310,9 @@ function App() {
       }} />;
     }
     if (path === "/" && offlineTable) return deferScreen(<OfflineHub initial={offlineTable} online={networkReady}
-      onClose={() => {
-        setRecapArchive(undefined);
+      onClose={snapshot => {
+        setDutchSnapshot(snapshot);
+        exitArchive.current = undefined;
         finishVisit(offlineTable.hub.id, offlineTable.owner.id, offlineScene !== "menu");
         setOfflineTable(undefined);
         setOfflineScene("menu");
@@ -1334,6 +1376,8 @@ function App() {
         currentHub.players.some(p => p.id === playerId && p.connected && !p.isBot)))
       ? () => socket.emit("hub:pause", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
         action: currentHub.manualPause ? "resume" : "pause" }) : undefined;
+    if (currentHub?.countdownAt) return <LaunchCountdown at={currentHub.countdownAt}
+      round={currentHub.gameFinished ? 1 : (currentHub.resultsRound ?? 0) + 1} />;
     if (currentHub?.card7) return <Card7Table key={currentHub.id + currentHub.gameNumber}
       connected={networkReady} peers={peers} onTogglePause={togglePause}
       friendDirectory={account && networkReady ? friends : undefined}
@@ -1342,7 +1386,7 @@ function App() {
       playSound={playSound} hub={currentHub} view={currentHub.card7} playerId={playerId}
       settings={settings} quit={requestHubDeparture} send={choice => {
         if (networkReady) socket.emit("card7:play", { hubId: currentHub.id, gameNumber: currentHub.gameNumber,
-          version: currentHub.card7?.version, choice });
+          version: currentHub.card7?.version, actionId: currentHub.card7?.actionId, choice });
       }} />;
     if (currentHub?.gameStarted) {
       const { memorizationDeadline } = currentHub;
@@ -1430,7 +1474,7 @@ function App() {
             <HubLobby key={currentHub.id} hub={currentHub} playerId={playerId} connected={networkReady} awaitingPeers={awaitingPeers}
               usingRelay={peers.relayedPeers.length > 0} isHost={isHost} navigate={navigate}
               friendDirectory={account ? friends : undefined}
-              canStart={networkReady && !awaitingPeers && currentHub.players.length >= GAME_CONFIG.players.min &&
+              canStart={networkReady && !awaitingPeers && canDeal(currentHub.players) &&
                 hostRound?.hubId !== currentHub.id}
               onSeconds={seconds => socket.emit("hub:update-settings", { seconds, endThreshold: currentHub.endThreshold })}
               onStart={() => startGame(currentHub)} onLeave={requestHubDeparture}
@@ -1439,7 +1483,7 @@ function App() {
               onCycleBotDifficulty={() => socket.emit("hub:round-option", {
                 hubId: currentHub.id, gameNumber: currentHub.gameNumber, option: "botDifficulty",
               })}
-              onRemove={(playerId) => socket.emit("hub:remove-guest", { hubId: currentHub.id, playerId })}
+              onRemove={id => management?.onRemove(id)}
               onDecision={(requestId, accept, done) => {
                 socket.timeout(8_000).emit("hub:admission-decision", { hubId: currentHub.id, requestId, accept }, done);
               }} />
@@ -1574,9 +1618,18 @@ function App() {
     <PersonalThemeContext.Provider value={theme}>
       <AvatarOwnerContext.Provider value={accountForEditor?.id}>
       <TournamentMedalContext.Provider value={card7 ? {} : tournamentData?.medals ?? {}}>
+      <TableActions.Provider value={{ hub: currentHub ?? undefined, management: offlineTable ? offlineManagement : management,
+        directory: friends.data, viewer: account?.id }}>
+      <RemovalRecovery />
+      {account && <FriendAlerts key={account.id} owner={account.id} directory={friends.data}
+        blocked={launching || offlineScene === "game" || !!tournamentData?.active && !isTournamentResult ||
+          !!currentHub?.gameStarted && currentHub.resultsRound === undefined &&
+          (currentHub.roundMembers ? currentHub.roundMembers.some(p => sameVisit(p, currentHub.players.find(m => m.id === playerId)))
+            : !!hostRound?.state.players.some(p => p.id === playerId) || !hostRound)} />}
       <TableSessionContext.Provider value={path === "/" && (currentHub || offlineTable) ? report : null}>
         <div className="screen-content" data-cardz-game={card7 ? "card7" : "dutch"} hidden={showTutorial}>{renderScreen()}</div>
       </TableSessionContext.Provider>
+      </TableActions.Provider>
       {!card7 && rewards.toast && <RewardUnlocked badge={rewards.toast} />}
       {showTutorial && deferScreen(<TutorialScreen key={path} section={routeId(path, `${tutorialPath}/`)} navigate={navigate}
         playSound={playSound} completed={tutorialProgress} onChapterComplete={recordTutorialChapter} />)}
@@ -1589,8 +1642,7 @@ function App() {
         ? () => { settingsDialog.current?.close(); gamesDialog.current?.showModal(); } : undefined} dialog={settingsDialog} musicVolume={musicVolume} onMusicVolumeChange={changeMusicVolume}
         effectsVolume={effectsVolume} onEffectsVolumeChange={changeEffectsVolume}
         hapticsEnabled={hapticsEnabled} onHapticsChange={changeHapticsEnabled}
-        management={offlineTable ? offlineManagement : path === tournamentPath || (card7 && (currentHub?.card7?.phase === "playing" ||
-          currentHub?.card7?.saving || currentHub?.manualPause || currentHub?.hostPause)) ? undefined : management}
+        management={offlineTable ? offlineManagement : path === tournamentPath ? undefined : management}
         home={path === "/" && !currentHub && !offlineTable}
         onEndGame={offlineTable && legacyOffline ? () => offlineEndGame.current?.() : management ? interrupt : undefined}
         card7={card7} onTutorial={card7 ? undefined : () => navigate(tutorialPath)}

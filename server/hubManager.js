@@ -8,7 +8,40 @@ const { BOT_DIFFICULTIES: botLevels, DEFAULT_BOT_DIFFICULTY, LEGACY_DEFAULT_BOT_
 const { gameBots, validTheme, resolveBotNames } = require("./botNames");
 
 const { gameModules } = require("./gameModules");
+const { canDeal, available, sameVisit } = require("../shared/participants.ts");
 const hubs = new Map();
+const profiles = new WeakMap();
+const emptySince = new WeakMap();
+
+function idleDeadline(hub, now = Date.now()) {
+  if (hub.players.some(p => !p.isBot && p.connected)) {
+    emptySince.delete(hub);
+    return;
+  }
+  if (!hub.players.some(p => !p.isBot)) return now;
+  if (!emptySince.has(hub)) emptySince.set(hub, now);
+  return emptySince.get(hub) + (hub.players.some(p => p.isBot) ? 60_000 : 900_000);
+}
+
+function rememberParticipants(hub, players) {
+  const members = getPublicPlayers(hub);
+  hub.roundMembers = players.flatMap(p => members.filter(m => sameVisit(m, p)));
+  hub.reservedMembers = members.filter(m => !m.connected && !m.isBot && !m.waitingForBot &&
+    !hub.roundMembers.some(p => sameVisit(m, p)));
+}
+
+function getPublicPlayers(hub) {
+  return hub.players.map(({ id, pseudo, accountId, avatarStyle, rating, ratingAt, initials, isHost, isBot,
+    botIndex, canonicalName, connected, connectionVersion, waitingForBot, visit }) => ({
+    id, pseudo, isHost, connected, connectionVersion, ...(visit && { visit }),
+    ...(isBot ? { isBot, botIndex, namedInHub: true, canonicalName } : accountId && { accountId, avatarStyle, rating, ratingAt }),
+    ...(initials && { initials }), ...(waitingForBot && { waitingForBot }),
+  }));
+}
+
+function maskCard7(hub, aliases) {
+  profiles.set(hub, aliases);
+}
 const connectedSeats = new Map();
 const departedPlayers = new WeakMap();
 const publishedVariantRounds = new WeakMap();
@@ -78,7 +111,7 @@ function toggleRoundOption(socketId, request) {
   const hub = current?.hub;
   if (!current?.player.isHost || hub.id !== request?.hubId || hub.hostPause || hub.manualPause ||
       hub.gameNumber !== request.gameNumber ||
-      hub.restartAt || hub.startingRound !== undefined || typeof request.option !== "string" || !Object.hasOwn(optionLabels, request.option)) return false;
+      hub.countdownAt || hub.restartAt || hub.startingRound !== undefined || typeof request.option !== "string" || !Object.hasOwn(optionLabels, request.option)) return false;
   const { option } = request;
   if (!hub.gameStarted) {
     if (option !== "botDifficulty" || request.roundNumber !== undefined) return false;
@@ -87,7 +120,7 @@ function toggleRoundOption(socketId, request) {
     return true;
   }
   if (hub.resultsRound === undefined || hub.resultsRound !== request.roundNumber) return false;
-  if (hub.gameId === "card7" && (option === "isAnonymous" || (option === "isUnranked" && !hub.tracked))) return false;
+  if (hub.gameId === "card7" && option === "isUnranked" && !hub.tracked) return false;
   if (option === "botDifficulty") {
     const level = botLevels.indexOf(hub.nextOptions?.botDifficulty ?? hub.botDifficulty ?? LEGACY_DEFAULT_BOT_DIFFICULTY);
     hub.nextOptions = { ...hub.nextOptions, botDifficulty: botLevels[(level + 1) % botLevels.length] };
@@ -100,17 +133,27 @@ function toggleRoundOption(socketId, request) {
 }
 
 function canContinueAlone(hub, player) {
-  return hub.players.length === 1 && hub.players[0] === player && player.connected && !player.isBot;
+  return hub.players.filter(available).length === 1 && hub.players.includes(player) && player.connected && !player.isBot;
 }
 
-function lockNextRound(socketId, request, allowSolo = false) {
+function chooseNextThreshold(socketId, request) {
+  const current = findPlayerHub(socketId);
+  const hub = current?.hub;
+  if (!current?.player.isHost || !hub.gameFinished || hub.id !== request?.hubId ||
+      hub.gameNumber !== request.gameNumber || hub.restartAt || hub.countdownAt || hub.hostPause || hub.manualPause ||
+      !(hub.gameId === "card7" ? card7Goals : endThresholds).includes(request.value)) return false;
+  hub.nextEndThreshold = request.value;
+  return true;
+}
+
+function lockNextRound(socketId, request) {
   const current = findPlayerHub(socketId);
   const hub = current?.hub;
   if (!current?.player.isHost || hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
       !hub.gameStarted || hub.gameFinished || hub.hostPause || hub.manualPause || hub.seatingFriends || hub.restartAt ||
       hub.resultsRound === undefined || hub.resultsRound !== request.roundNumber || hub.startingRound !== undefined ||
       hub.players.some(({ waitingForBot }) => waitingForBot) ||
-      (hub.players.length < 2 && !(allowSolo && canContinueAlone(hub, current.player)))) return null;
+      !canDeal(hub.players)) return null;
   hub.startingRound = hub.resultsRound + 1;
   return { isUnranked: hub.nextOptions?.isUnranked ?? !!hub.isUnranked };
 }
@@ -215,7 +258,7 @@ function findPlayerHub(socketId) {
 }
 
 function forgetSocket(player) {
-  connectedSeats.delete(player.socketId);
+  if (connectedSeats.get(player.socketId)?.player === player) connectedSeats.delete(player.socketId);
   typingSubscribers.delete(player);
   delete player.lastLobbyTypingAt;
 }
@@ -266,21 +309,29 @@ function getHubStatus(hub) {
 }
 
 function getPublicHub(hub) {
-  return {
-    ...hub,
-    players: hub.players.map(({ id, pseudo, accountId, avatarStyle, rating, ratingAt, initials, isHost, isBot, botIndex, canonicalName, connected, connectionVersion, waitingForBot, zeroScoreRound }) => ({
-      id, pseudo, isHost, connected, connectionVersion, ...(isBot ? { isBot, botIndex, namedInHub: true, canonicalName }
-        : accountId && { accountId, avatarStyle, rating, ratingAt }),
-      ...(initials && { initials }), ...(waitingForBot && { waitingForBot }), ...(zeroScoreRound && { zeroScoreRound }),
-    })),
-    status: getHubStatus(hub),
-  };
+  const view = { ...hub, players: getPublicPlayers(hub), status: getHubStatus(hub) };
+  const aliases = profiles.get(hub);
+  if (!hub.isAnonymous || hub.card7?.phase !== "playing" || !aliases) return view;
+  const mask = ({ id, isHost, isBot, connected, connectionVersion, waitingForBot, visit }) => ({
+    id, isHost, connected, connectionVersion, waitingForBot, visit, isBot,
+    pseudo: aliases[id]?.pseudo ?? "Spectateur", avatarStyle: aliases[id]?.avatarStyle,
+  });
+  const order = hub.card7.players.map(p => p.id);
+  view.players = view.players.map(mask).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  view.roundMembers = hub.roundMembers?.map(mask);
+  delete view.reservedMembers;
+  view.name = "Table anonyme";
+  view.hostPseudo = aliases[hub.hostId]?.pseudo ?? "Hôte";
+  delete view.creatorAvatar;
+  delete view.roundRating;
+  view.card7 = { ...hub.card7, reserved: undefined, players: hub.card7.players.map(p => ({ ...p, total: undefined })) };
+  return view;
 }
 
 function membership(hub, player) {
   return {
     hub: getPublicHub(hub),
-    session: { hubId: hub.id, playerId: player.id, token: player.token, isHost: player.isHost },
+    session: { hubId: hub.id, playerId: player.id, token: player.token, isHost: player.isHost, lease: player.lease ?? 1 },
   };
 }
 
@@ -341,7 +392,7 @@ function readHubChat(socketId, request) {
   if (!Number.isSafeInteger(end) || end < 0 || end > history.length) return null;
   const start = Math.max(0, end - historyPageSize);
   const messages = history.slice(start, end);
-  return { nextBefore: start || null, messages: current.hub.gameStarted && current.hub.isAnonymous
+  return { nextBefore: start || null, messages: current.hub.gameId !== "card7" && current.hub.gameStarted && current.hub.isAnonymous
     ? messages.map((message) => ({ ...message, pseudo: message.kind === "system" && message.action.startsWith("invitation-")
       ? "un ami" : "Joueur anonyme" })) : messages };
 }
@@ -366,7 +417,7 @@ function relayLobbyTyping(socketId, request, now = Date.now()) {
   return {
     socketIds: hub.players.flatMap((member) => member.socketId && member !== player && typingSubscribers.has(member) ? [member.socketId] : []),
     signal: { hubId: hub.id, playerId: player.id, typing: request.typing,
-      pseudo: hub.gameStarted && hub.isAnonymous ? "Joueur anonyme" : player.pseudo },
+      pseudo: hub.gameId !== "card7" && hub.gameStarted && hub.isAnonymous ? "Joueur anonyme" : player.pseudo },
   };
 }
 
@@ -390,7 +441,7 @@ function relayLobbyMessage(socketId, request, now = Date.now()) {
   player.lastLobbyMessageAt = now;
   delete player.lastLobbyTypingAt;
   const message = { ...content, id: randomUUID(), hubId: hub.id, playerId: player.id, sentAt: now,
-    pseudo: hub.gameStarted && hub.isAnonymous ? "Joueur anonyme" : player.pseudo };
+    pseudo: hub.gameId !== "card7" && hub.gameStarted && hub.isAnonymous ? "Joueur anonyme" : player.pseudo };
   appendChat(hub, message);
   return {
     status: "ok",
@@ -474,7 +525,9 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
 
   const hub = hubs.get(hubId);
   if (hub?.gameId === "card7" && hub.gameFinished) return null;
-  const returning = hub && returningPlayer(hub, { id: accountId, pseudo }, token);
+  const returning = hub && (returningPlayer(hub, { id: accountId, pseudo }, token) ??
+    (!accountId && identity.guestId ? [...(departedPlayers.get(hub)?.values() ?? [])]
+      .find(p => !p.accountId && p.guestId === identity.guestId) : undefined));
   const invited = !!hub && approved && !!accountId && friendHostId === hub.hostId;
   const admittedFromQueue = approved && (hub?.isPrivate ? !hub.gameStarted : !!hub);
   const needsBot = hub && hub.players.length >= hub.maxPlayers;
@@ -489,7 +542,7 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
       (accountId && hub.players.some((player) => player.accountId === accountId)) ||
       (!accountId && !returning && guestNameInUse(pseudo))) return null;
   const player = returning
-    ? { ...returning, socketId, pseudo, connected: true, isHost: false,
+    ? { ...returning, socketId, pseudo, connected: true, isHost: false, visit: (returning.visit ?? 1) + 1, lease: (returning.lease ?? 1) + 1,
       connectionVersion: returning.connectionVersion + 1, avatarStyle }
     : newPlayer(socketId, pseudo, false, accountId, avatarStyle);
   player.rating = rating;
@@ -519,7 +572,7 @@ function undoJoiningSeat(hub, playerId, replacedBot, botIndex, returning = false
 
 function updateHubSettings(socketId, settings) {
   const current = findPlayerHub(socketId);
-  if (!current?.player.isHost || current.hub.gameStarted) return null;
+  if (!current?.player.isHost || current.hub.gameStarted || current.hub.countdownAt) return null;
   const { hub } = current;
   const threshold = settings?.endThreshold;
   if (hub.gameId === "card7") {
@@ -529,7 +582,7 @@ function updateHubSettings(socketId, settings) {
       hub.seconds = settings.seconds;
     }
     hub.endThreshold = threshold;
-    applyHubOptions(hub, { ...settings, isAnonymous: false, isUnranked: hub.tracked ? settings.isUnranked : true });
+    applyHubOptions(hub, { ...settings, isUnranked: hub.tracked ? settings.isUnranked : true });
     return getPublicHub(hub);
   }
   if (!endThresholds.includes(threshold)) return null;
@@ -547,8 +600,8 @@ function updateHubSettings(socketId, settings) {
 
 function addHubBot(socketId, hubId, namedProfiles = false) {
   const current = findPlayerHub(socketId);
-  if (!current?.player.isHost || current.hub.id !== hubId || current.hub.gameFinished ||
-      current.hub.hostPause || current.hub.restartAt) return false;
+  if (!current?.player.isHost || current.hub.id !== hubId || current.hub.countdownAt ||
+      current.hub.hostPause || current.hub.restartAt || current.hub.startingRound) return false;
   const { hub } = current;
   if (hub.gameId === "card7" && hub.gameStarted && hub.resultsRound === undefined) return false;
   if (hub.players.length >= hub.maxPlayers) return false;
@@ -584,36 +637,39 @@ function removePlayer(socketId, allowReturn = false) {
 function removeSeat(hub, player, allowReturn = false) {
   const index = hub.players.indexOf(player);
   if (hubs.get(hub.id) !== hub || index < 0) return null;
-  if (player.isHost) {
-    const successor = (!hub.gameStarted || hub.gameFinished) && nextHumanHost(hub);
-    if (successor) {
-      hub.players.splice(index, 1);
-      forgetSocket(player);
-      announceHubEvent(hub, player, "left");
-      appointHost(hub, successor);
-      return { hubId: hub.id, deleted: false };
-    }
-    deleteHub(hub);
-    return { hubId: hub.id, deleted: true };
-  }
   forgetSocket(player);
-  if (allowReturn && hub.gameStarted && !hub.gameFinished) reserveReturn(hub, player);
+  if (allowReturn && !player.isBot && hub.gameStarted) reserveReturn(hub, player);
   hub.players.splice(index, 1);
   if (!player.isBot) announceHubEvent(hub, player, "left");
+  if (player.isHost) {
+    const successor = nextHumanHost(hub);
+    if (successor) appointHost(hub, successor);
+    else if (hub.players.some(p => !p.isBot)) {
+      hub.hostId = "";
+      hub.hostPause = { startedAt: Date.now(), until: Date.now() + 900_000 };
+    } else {
+      deleteHub(hub);
+      return { hubId: hub.id, deleted: true };
+    }
+  }
   return { hubId: hub.id, deleted: false };
 }
 
-function removeHubGuest(socketId, hubId, playerId) {
+function removeHubGuest(socketId, hubId, playerId, visit = 1, force = false) {
   const current = findPlayerHub(socketId);
-  if (!current?.player.isHost || current.hub.id !== hubId || current.hub.gameFinished) return null;
+  if (!current?.player.isHost || current.hub.id !== hubId || !current.player.connected) return null;
   const { hub } = current;
-  if (hub.gameId === "card7" && hub.gameStarted && hub.resultsRound === undefined) return null;
-  const index = hub.players.findIndex(({ id, isHost, connected }) => id === playerId && !isHost && (!hub.gameStarted || connected));
-  if (index === -1) return null;
-  const [guest] = hub.players.splice(index, 1);
-  forgetSocket(guest);
-  if (!guest.isBot) announceHubEvent(hub, guest, "left");
-  return { socketId: guest.socketId };
+  const guest = hub.players.find(p => p.id === playerId && !p.isHost && (p.visit ?? 1) === visit);
+  if (!guest) return null;
+  const routes = [];
+  for (const [id, route] of connectedSeats) {
+    if (route.hub !== hub || !sameVisit(guest, route.player)) continue;
+    if (!force && (id !== guest.socketId || route.player !== guest)) return null;
+    routes.push(id);
+    connectedSeats.delete(id);
+  }
+  if (!removeSeat(hub, guest, true)) return null;
+  return { socketId: routes[0], ...(routes.length > 1 && { routes }) };
 }
 
 function interruptHub(socketId, hubId) {
@@ -673,14 +729,14 @@ function promoteHost(current, successor, now = Date.now(), eligible) {
 
 function disconnectPlayer(socketId, now = Date.now()) {
   const current = findPlayerHub(socketId);
-  if (!current || !current.hub.gameStarted || current.hub.gameFinished) return removePlayer(socketId);
+  if (!current) return null;
   const { hub, player } = current;
   forgetSocket(player);
   player.socketId = null;
   player.connected = false;
   announceHubEvent(hub, player, "disconnected", now);
   if (player.isHost) {
-    hub.hostPause = { startedAt: now, until: now + HOST_GRACE_MS };
+    hub.hostPause = { startedAt: now, until: now + (hub.authoritative || !hub.gameStarted ? 900_000 : HOST_GRACE_MS) };
     if (hub.manualPause) delete hub.manualPause.resumeAt;
     return { hubId: hub.id, pauseUntil: hub.hostPause.until };
   }
@@ -689,15 +745,15 @@ function disconnectPlayer(socketId, now = Date.now()) {
 
 function transferDisconnectedHost(hub, now = Date.now(), eligible, seatIds = roundSeats.get(hub)) {
   const pause = hub.hostPause;
-  if (!pause || now < pause.startedAt + pauseControlMs || now >= pause.until) return;
+  if (!pause || (hub.hostId && now < pause.startedAt + pauseControlMs) || (!hub.authoritative && hub.gameStarted && now >= pause.until)) return;
   const host = hub.players.find(p => p.isHost);
-  if (!host || host.connected || host.socketId) return;
+  if (host?.connected || host?.socketId) return;
   const successor = nextHumanHost(hub, eligible, seatIds);
   if (!successor) return;
-  host.isHost = false;
+  if (host) host.isHost = false;
   appointHost(hub, successor);
   hub.clockVersion++;
-  hub.hostPause = hub.authoritative ? null : { ...pause, transfer: true };
+  hub.hostPause = hub.authoritative || !hub.gameStarted ? null : { ...pause, transfer: true };
   return successor;
 }
 
@@ -713,7 +769,9 @@ function resumeHub(socketId, request, now = Date.now(), accountId) {
   if (typeof hubId !== "string" || typeof token !== "string" || token.length !== 43) return null;
   const hub = hubs.get(hubId);
   const player = hub?.players.find((entry) => entry.token === token);
-  if (!player || (player.accountId && player.accountId !== accountId) || (hub.hostPause && now >= hub.hostPause.until) ||
+  if (!player || (player.accountId && player.accountId !== accountId) ||
+      (player.socketId !== socketId && (request.lease ?? 1) !== (player.lease ?? 1)) ||
+      (!hub.authoritative && hub.gameStarted && hub.hostPause && now >= hub.hostPause.until) ||
       (player.isHost && hub.gameStarted && !hub.authoritative && hasHostState !== true && !hub.hostPause?.transfer)) return null;
 
   const current = findPlayerHub(socketId);
@@ -724,6 +782,7 @@ function resumeHub(socketId, request, now = Date.now(), accountId) {
       hub.hostPause ??= { startedAt: now, until: now + HOST_GRACE_MS };
       if (hub.manualPause) delete hub.manualPause.resumeAt;
     }
+    player.lease = (player.lease ?? 1) + 1;
     attachSocket(hub, player, socketId);
     player.connected = true;
     player.connectionVersion++;
@@ -734,7 +793,7 @@ function resumeHub(socketId, request, now = Date.now(), accountId) {
 
 function completeHostResume(socketId, now = Date.now()) {
   const current = findPlayerHub(socketId);
-  if (!current?.player.isHost || !current.hub.hostPause || now >= current.hub.hostPause.until) return false;
+  if (!current?.player.isHost || !current.hub.hostPause || (!current.hub.authoritative && current.hub.gameStarted && now >= current.hub.hostPause.until)) return false;
   current.hub.hostPause = null;
   current.hub.clockVersion++;
   return true;
@@ -744,7 +803,7 @@ function changeManualPause(socketId, request, now = Date.now()) {
   const current = findPlayerHub(socketId);
   const hub = current?.hub;
   if (!current?.player.connected || current.player.isBot || hub.id !== request?.hubId || hub.gameNumber !== request.gameNumber ||
-      !hub.gameStarted || hub.gameFinished || hub.hostPause) return null;
+      !hub.gameStarted || hub.gameFinished || hub.hostPause || hub.countdownAt || hub.startingRound) return null;
   if (request.action === "pause" && current.player.isHost && !hub.manualPause) {
     hub.manualPause = { startedAt: now };
   } else if (request.action === "resume" && hub.manualPause && hub.manualPause.resumeAt === undefined &&
@@ -765,8 +824,8 @@ function changeHubGame(hub, gameId, defaults) {
   const common = { botDifficulty: hub.botDifficulty ?? defaults.botDifficulty, isUnranked: gameId === "card7" && !hub.tracked || !!hub.isUnranked };
   for (const map of [departedPlayers, publishedVariantRounds, roundSeats, botParticipants, botDifficultyHistory,
     roundBotConfigurations, lastPlayedBotRound]) map.delete(hub);
-  for (const key of ["seconds", "card7", "manualPause", "roundRating", "resultsRound", "startingRound", "restartAt",
-    "restartVariants", "nextOptions", "initialCardCounts", "memorizationEndsAt", "gameUiVersion",
+  for (const key of ["seconds", "card7", "roundMembers", "reservedMembers", "countdownAt", "manualPause", "roundRating", "resultsRound", "startingRound", "restartAt",
+    "restartVariants", "nextEndThreshold", "nextOptions", "initialCardCounts", "memorizationEndsAt", "gameUiVersion",
     "isUnranked", "isAnonymous", "variants", "botDifficulty", "endThreshold"]) delete hub[key];
   for (const player of hub.players) {
     delete player.zeroScoreRound;
@@ -782,21 +841,22 @@ function startHubGame(socketId, request) {
   if (!current?.player.isHost) return { error: "Seul le créateur peut lancer la partie." };
   const { hub } = current;
   if (hub.gameStarted || hub.seatingFriends) return { error: "La partie est déjà lancée ou des joueurs rejoignent le Hub." };
-  if (hub.players.length < 2) return { error: "Il faut au moins 2 joueurs pour commencer." };
+  if (!canDeal(hub.players)) return { error: "Il faut au moins 2 joueurs pour commencer." };
 
   const { cardCounts, variants, endThreshold } = request ?? {};
   const cardsPerPlayer = hub.variants.sixCards ? 6 : 4;
   const settingsMatch = request?.hubId === hub.id && endThreshold === hub.endThreshold &&
     request.isAnonymous === hub.isAnonymous && request.isUnranked === hub.isUnranked &&
     Object.keys(hub.variants).every((key) => variants?.[key] === hub.variants[key]);
+  const present = hub.players.filter(available);
   const countsMatch = cardCounts && typeof cardCounts === "object" && !Array.isArray(cardCounts) &&
-    Object.keys(cardCounts).length === hub.players.length &&
-    hub.players.every(({ id }) => Object.hasOwn(cardCounts, id) && cardCounts[id] === cardsPerPlayer);
+    Object.keys(cardCounts).length === present.length &&
+    present.every(({ id }) => Object.hasOwn(cardCounts, id) && cardCounts[id] === cardsPerPlayer);
   if (!settingsMatch || !countsMatch) {
     return { error: "La distribution ne correspond plus au Hub. Réessaie de lancer la partie." };
   }
 
-  hub.initialCardCounts = Object.fromEntries(hub.players.map(({ id }) => [id, cardCounts[id]]));
+  hub.initialCardCounts = Object.fromEntries(present.map(({ id }) => [id, cardCounts[id]]));
   hub.gameStarted = true;
   hub.gameUiVersion = 2;
   rememberBots(hub);
@@ -815,7 +875,7 @@ function canRestartHubGame(socketId, request) {
   if (!current?.player.isHost || current.hub.id !== request?.hubId) return false;
   const { hub } = current;
   if (hub.gameId === 'card7' || !hub.gameFinished || hub.hostPause || hub.gameNumber !== request.gameNumber || hub.players.some(({ waitingForBot }) => waitingForBot) ||
-      hub.players.filter(({ connected }) => connected).length < 2) return false;
+      !canDeal(hub.players)) return false;
 
   const endThreshold = request.endThreshold === undefined ? hub.endThreshold : request.endThreshold;
   return endThresholds.includes(endThreshold) &&
@@ -825,9 +885,11 @@ function canRestartHubGame(socketId, request) {
 function restartHubGame(socketId, request) {
   if (!canRestartHubGame(socketId, request)) return false;
   const { hub } = findPlayerHub(socketId);
+  for (const p of hub.players.filter(p => !available(p))) removeSeat(hub, p);
   applyNextOptions(hub);
   hub.variants = Object.fromEntries(Object.keys(hub.variants).map((key) => [key, request.variants[key]]));
   hub.endThreshold = request.endThreshold === undefined ? hub.endThreshold : request.endThreshold;
+  delete hub.nextEndThreshold;
   const cardsPerPlayer = hub.variants.sixCards ? 6 : 4;
   hub.initialCardCounts = Object.fromEntries(hub.players.map(({ id }) => [id, cardsPerPlayer]));
   hub.memorizationEndsAt = Date.now() + dealingMs + memorizationMs;
@@ -899,13 +961,13 @@ function resolveEncryptedRelay(socketId, request) {
 }
 
 module.exports = {
-  applyNextOptions,
+  applyNextOptions, idleDeadline, rememberParticipants, maskCard7, deleteHub,
   changeHubGame,
   guestNameInUse, expiredGuests, withPlayerName, returningPlayer, publishRoundVariants, openRoundResults, toggleRoundOption,
   lockNextRound, cancelNextRound, canContinueAlone,
   findPlayerHub, findAccountHub, getPlayingAccounts, getHub: (id) => hubs.get(id),
   getActiveMatchIds: () => [...hubs.values()].filter((hub) => hub.gameStarted).map((hub) => `${hub.id}:${hub.gameNumber}`),
-  getAllHubs, privateHubMembers, getPublicHub, listHubs: () => hubs.values(),
+  getAllHubs, privateHubMembers, getPublicHub, chooseNextThreshold, listHubs: () => hubs.values(),
   createHub, joinHub, undoJoiningSeat, hasRoomForFriend, updateHubSettings,
   startHubGame, scheduleFirstRound, removePlayer, removeSeat,
   disconnectPlayer, resumeHub, completeHostResume, expireHostPause, resolvePeerRelay, changeManualPause, finishManualResume,

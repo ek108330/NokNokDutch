@@ -62,7 +62,7 @@ export function matchStatistics(journal: MatchJournal | undefined, status: Match
   let skipRound = false;
   let unfinished: MatchStats["unfinished"];
   let discardSeries: ReturnType<typeof tallyDiscard> | undefined;
-  let official: Extract<ReturnType<typeof matchEntries>[number], { kind: "round-result" }>["scores"] = [];
+  let official: { id: string; total: number; left?: boolean }[] = [];
   const collect = (owner: string, card: { id: string; blackKing: boolean }) => {
     if (card.blackKing) lookUp(owner)?.rois.add(card.id);
   };
@@ -174,7 +174,11 @@ export function matchStatistics(journal: MatchJournal | undefined, status: Match
       case "round-result": {
         rounds++;
         unfinished = undefined;
-        official = event.scores;
+        official = [...event.scores, ...(event.imputed ?? [])];
+        for (const { id, total } of event.imputed ?? []) {
+          const entry = lookUp(id);
+          if (entry && !previousGames.length) entry.player.total = total;
+        }
         const announcer = event.announcer && lookUp(event.announcer);
         const announcedScore = event.scores.find(({ id }) => id === event.announcer);
         if (announcer && !event.dutchPenalty) announcer.player.dutchWon++;
@@ -201,7 +205,7 @@ export function matchStatistics(journal: MatchJournal | undefined, status: Match
       const entry = lookUp(score.id)!;
       entry.player.rank = rank;
       entry.player.total ??= score.total;
-      entry.player.eligible = entry.firstRound === 1 && !score.left && !botIds.has(score.id);
+      entry.player.eligible = entry.firstRound === 1 && !botIds.has(score.id);
     }
   }
 

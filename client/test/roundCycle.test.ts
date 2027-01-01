@@ -5,7 +5,7 @@ import anonymousNames from "../../shared/anonymousNames.json" with { type: "json
 import { anonymousThemeName, dealAnonymousProfiles } from "../src/game/anonymousProfiles.ts";
 import type { CardRank } from "../src/game/cards.ts";
 import { createRound } from "../src/game/createRound.ts";
-import { resumeGameClock } from "../src/game/gameClock.ts";
+import { restoreGameClock, resumeGameClock } from "../src/game/gameClock.ts";
 import { finishRound, getRoundLeaders, getRoundResultView, rankPlayers } from "../src/game/hands.ts";
 import { logDeal, matchEntries } from "../src/game/matchJournal.ts";
 import { advanceRoundSetup, scheduleNextRound, startNextRound, toggleNextVariant, toggleVariantProposal } from "../src/game/roundCycle.ts";
@@ -18,7 +18,7 @@ const onlineMembers = (...playerIds: string[]) => playerIds.map((id) => ({ id, p
 const members = onlineMembers(...ids);
 const finishedAt = 1_000;
 
-test("un bot de reprise part de zéro dans la même partie sans altérer l’historique", () => {
+test("un bot de reprise reçoit le pire cumul dans la même partie sans altérer l’historique", () => {
   const initial = logDeal({ ...createRound(ids.map((id) => ({ id, pseudo: id, totalScore: 0 })), DEFAULT_VARIANTS, null),
     matchId: "reprise:1" }, 0);
   const played = finishRound(beginPlay(initial, 0), finishedAt);
@@ -30,7 +30,7 @@ test("un bot de reprise part de zéro dans la même partie sans altérer l’his
   assert.equal(next.matchId, initial.matchId);
   const [human, bot] = byId(next.players);
   assert.deepEqual([human.id, human.totalScore, human.scoreHistory], ["bob", survivor.totalScore, survivor.scoreHistory]);
-  assert.deepEqual([bot.id, bot.totalScore, bot.scoreHistory], ["bot", 0, []]);
+  assert.deepEqual([bot.id, bot.totalScore, bot.scoreHistory], ["bot", survivor.totalScore, [survivor.totalScore]]);
   assert.deepEqual(Object.keys(next.departedScores!).sort(), ["alice", "charlie"]);
   assert.deepEqual(matchEntries(next.journal).slice(0, -1), matchEntries(state.journal));
 });
@@ -45,6 +45,30 @@ function completedRound(totals: number[], ranks: CardRank[], threshold: number |
     })),
   }, finishedAt);
 }
+
+test("les imputations successives déclenchent la fin sans inventer de main, le dernier départ peut gagner", () => {
+  let state = completedRound([0, 0, 40], ["A", "2", "2"], 50);
+  for (let i=1; i<=2; i++) {
+    const round = startNextRound(state, i, members.map(p => ({ ...p, connected:p.id !== "charlie" })), i*5000);
+    state = finishRound({ ...round, phase:"playing", players:round.players.map(p => ({ ...p,
+      cards:[{id:p.id, rank:p.id === "alice" ? "A" : "4", suit:"hearts"}],
+      hasLeft:p.id === "alice" && i === 2,
+    })) }, i*5000+1000);
+    assert.equal(state.departedScores!.charlie.totalScore, 42+i*4);
+    assert.equal(state.players.length, 2);
+    assert.equal(finishRound(state, i*5000+2000), state);
+    assert.deepEqual(state.result!.gameWinnerIds, i===1 ? [] : ["alice"]);
+  }
+});
+
+test("reprise Dutch avec un délai de tour manquant, invalide ou excessif", () => {
+  const state = beginPlay(createRound(members.map(m => ({...m,totalScore:0})), DEFAULT_VARIANTS, null), 0);
+  for (const deadline of [NaN, Infinity, -1, 0, 1e12, null, undefined]) {
+    const restored = restoreGameClock({...state, turn:{...state.turn!,deadline:deadline as number}}, 4000, 1000);
+    assert.equal(restored.turn!.deadline, 61000);
+  }
+  assert.equal(restoreGameClock(state, 4000, 1000).turn!.deadline, 57000);
+});
 
 test("les cumuls de score restent propres à chaque mode lorsque l’hôte alterne", () => {
   const ranked = completedRound([8, 3, 5], ["A", "A", "2"], null);
@@ -206,10 +230,12 @@ test("l'hôte peut démarrer la distribution et la mémorisation commence à son
 
 test("la manche suivante conserve la place d’un joueur déconnecté et retire celui qui a quitté", () => {
   const result = completedRound([5, 5, 0], ["2", "2", "6"], 100);
-  const next = startNextRound(result, 1, onlineMembers("alice", "bob"), 1_200);
-  assert.deepEqual(byId(next.players).map(({ id }) => id), ids);
-  assert.equal(next.players.find(({ id }) => id === "charlie")!.cards.length, 4);
-  assert.equal(next.players.find(({ id }) => id === "charlie")!.totalScore, result.players[2].totalScore);
+  const next = startNextRound(result, 1, [...onlineMembers("alice", "bob"), { id:"charlie", pseudo:"charlie", connected:false }], 1_200);
+  assert.deepEqual(byId(next.players).map(({ id }) => id), ["alice","bob"]);
+  assert.equal(next.departedScores!.charlie.absent, true);
+  const closed = finishRound({ ...next, phase:"playing" }, 10_000);
+  assert.equal(closed.departedScores!.charlie.totalScore,
+    result.players[2].totalScore + Math.max(...closed.players.map(p => p.roundScore)));
 
   const afterLeave = {
     ...result,
@@ -220,8 +246,8 @@ test("la manche suivante conserve la place d’un joueur déconnecté et retire 
   const finishedSecond = finishRound({ ...afterDeparture, phase: "playing" }, 10_000);
   const rejoined = startNextRound(finishedSecond, 2, members, 10_100);
   const charlie = rejoined.players.find(({ id }) => id === "charlie")!;
-  assert.equal(charlie.totalScore, result.players[2].totalScore);
-  assert.deepEqual(charlie.scoreHistory, result.players[2].scoreHistory);
+  assert.equal(charlie.totalScore, Math.max(result.players[2].totalScore, ...finishedSecond.players.map(p => p.totalScore)));
+  assert.deepEqual(charlie.scoreHistory, [charlie.totalScore]);
 });
 
 test("la manche suivante admet les nouveaux joueurs en ligne au plus haut total de la manche écoulée", () => {
@@ -238,12 +264,11 @@ test("la manche suivante admet les nouveaux joueurs en ligne au plus haut total 
   const countdown = scheduleNextRound(state, 1, finishedAt);
   const next = advanceRoundSetup(countdown, 1, roster, countdown.phaseDeadline!);
   assert.equal(next.openingPlayerId, "alice");
-  assert.deepEqual(byId(next.players).map(({ previousRank }) => previousRank), [2, 3, undefined, undefined]);
+  assert.deepEqual(byId(next.players).map(({ previousRank }) => previousRank), [2, undefined, undefined]);
   assert.deepEqual(byId(next.players).map(({ id, totalScore, scoreHistory, cards }) => ({
     id, totalScore, scoreHistory, count: cards.length,
   })), [
     { id: "alice", totalScore: 7, scoreHistory: [7], count: 4 },
-    { id: "bob", totalScore: 30, scoreHistory: [30], count: 4 },
     { id: "dana", totalScore: 30, scoreHistory: [30], count: 4 },
     { id: "eli", totalScore: 30, scoreHistory: [30], count: 4 },
   ]);

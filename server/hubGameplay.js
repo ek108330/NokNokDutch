@@ -12,10 +12,11 @@ const { dealAnonymousProfiles } = require("../client/src/game/anonymousProfiles.
 const { dealingMs, roundStartMs } = require("../shared/roundTiming.json");
 
 const random = () => randomInt(2 ** 32) / 2 ** 32;
+const { available, sameVisit } = require("../shared/participants.ts");
 const activeMembers = (hub) => hub.players.filter((member) => !member.waitingForBot);
 
 function firstServerRound(hub, at, countdown = roundStartMs) {
-  const game = createRound(activeMembers(hub).map((player) => ({ ...player, totalScore: 0 })),
+  const game = createRound(activeMembers(hub).filter(available).map((player) => ({ ...player, totalScore: 0 })),
     hub.variants, hub.endThreshold, 1, random, true);
   return logDeal({ ...game, matchId: `${hub.id}:${hub.gameNumber}`, isUnranked: hub.isUnranked,
     phase: "dealing", phaseDeadline: at + countdown + dealingMs,
@@ -35,8 +36,10 @@ function createHubGameplay({ send, exists, changed, failure }) {
     if (!entry || !player?.socketId || !player.connected || player.isBot) return;
     const now = entry.pausedAt ?? Date.now();
     const last = entry.views.get(player.id);
-    const projected = projectRound(entry.state, player.id, now, entry.state.phaseDeadline, hub.clockVersion);
+    const viewer = entry.state.players.some(p => sameVisit(p, player)) ? player.id : "";
+    const projected = projectRound(entry.state, viewer, now, entry.state.phaseDeadline, hub.clockVersion);
     if (!projected) return;
+    if (!viewer) projected.playerIds = projected.playerIds.filter(id => id !== player.id);
     const sequence = (last?.sequence ?? 0) + 1;
     const baseline = !full && last?.connection === player.connectionVersion ? last : undefined;
     send(player.socketId, hub.id, roundPacket(hub.gameNumber, sequence, projected, baseline));
@@ -83,8 +86,12 @@ function createHubGameplay({ send, exists, changed, failure }) {
   }
 
   function activate(hub, state = firstServerRound(hub, Date.now())) {
-    clearTimeout(table.get(hub)?.timer);
-    const entry = { gameNumber: hub.gameNumber, state, bots: createBotScheduler(undefined, random), views: new Map() };
+    const prior = table.get(hub);
+    clearTimeout(prior?.timer);
+    const previousGames = prior?.state.journal && prior.gameNumber < hub.gameNumber
+      ? [...prior.previousGames, prior.state.journal] : [];
+    const entry = { gameNumber: hub.gameNumber, state, previousGames, startedAt: prior?.startedAt ?? Date.now(),
+      bots: createBotScheduler(undefined, random), views: new Map() };
     table.set(hub, entry);
     hub.authoritative = true;
     hub.clockVersion++;
@@ -96,7 +103,12 @@ function createHubGameplay({ send, exists, changed, failure }) {
     const entry = get(hub);
     if (!entry) return;
     if (!exists(hub)) { clearTimeout(entry.timer); return; }
-    const stoppedAt = hub.hostPause?.startedAt ?? hub.manualPause?.startedAt;
+    if (hub.hostPause && entry.state.startingNextRound) {
+      delete hub.startingRound;
+      entry.state = { ...entry.state, phaseDeadline: null, startingNextRound: undefined, nextRoundUnranked: undefined };
+      broadcast(hub);
+    }
+    const stoppedAt = hub.manualPause?.startedAt ?? hub.hostPause?.startedAt;
     if (stoppedAt !== undefined) {
       if (entry.pausedAt === undefined) entry.pausedAt = stoppedAt;
       clearTimeout(entry.timer);
@@ -109,8 +121,14 @@ function createHubGameplay({ send, exists, changed, failure }) {
       plan(hub, entry);
     }
     if (entry.state.phase === "results") return;
-    const players = new Set(hub.players.map(({ id }) => id));
-    const next = applyDepartures(entry.state, players, Date.now());
+    const players = new Set(entry.state.players.filter(p => hub.players.some(m => sameVisit(p, m))).map(p => p.id));
+    let state = entry.state;
+    for (const [id, score] of Object.entries(state.departedScores ?? {})) {
+      if (score.absent && !hub.players.some(m => sameVisit({ id, visit: score.visit }, m))) {
+        state = { ...state, departedScores: { ...state.departedScores, [id]: { ...score, absent: false } } };
+      }
+    }
+    const next = applyDepartures(state, players, Date.now());
     if (next !== entry.state) {
       set(hub, entry, next);
       plan(hub, entry);
@@ -130,10 +148,11 @@ function createHubGameplay({ send, exists, changed, failure }) {
   function command(hub, player, message) {
     const entry = get(hub);
     if (!entry || !message || message.clockVersion !== hub.clockVersion || entry.pausedAt !== undefined ||
-        player.isBot || !player.connected || player.waitingForBot || hub.gameFinished) return;
+        player.isBot || !player.connected || player.waitingForBot || hub.restartAt || (hub.gameFinished && message.type !== "variant-change")) return;
     const state = entry.state;
     if (message.roundNumber !== state.roundNumber ||
-        !state.players.some(({ id, hasLeft }) => id === player.id && !hasLeft)) return;
+        !(player.isHost && message.type === "variant-change") &&
+        !state.players.some(p => sameVisit(p, player) && !p.hasLeft)) return;
     const now = Date.now();
     const deadline = getDeadline(state, state.phaseDeadline);
     if (deadline !== null && now >= deadline && state.phase !== "results") return;

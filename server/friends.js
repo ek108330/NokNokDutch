@@ -45,7 +45,8 @@ function mountFriends(app, io, db, readAccount, acceptsOrigin, isPlaying, online
       ({ ...player, ...(registered_at != null && { ratingAt: Number(registered_at) + ratingProtectionMs }) });
     const friends = rows.filter(({ accepted }) => accepted).map((player) => ({ ...shape(player), ...presence(player.id) }));
     const incoming = rows.filter(({ accepted, requester_id }) => !accepted && requester_id !== id).map(shape);
-    return { friends, incoming };
+    const outgoing = rows.filter(r => !r.accepted && r.requester_id === id).map(r => r.id);
+    return { friends, incoming, outgoing };
   }
 
   function friendshipChanged(ids) {
@@ -104,7 +105,9 @@ function mountFriends(app, io, db, readAccount, acceptsOrigin, isPlaying, online
           INSERT INTO friendships (first_id, second_id, requester_id)
           SELECT LEAST($1::uuid, a.id), GREATEST($1::uuid, a.id), $1
           FROM accounts a WHERE a.id = $2 AND NOT a.is_demo_bot
-          ON CONFLICT DO NOTHING RETURNING accepted, requester_id
+          ON CONFLICT (first_id, second_id) DO UPDATE SET accepted = true
+          WHERE NOT friendships.accepted AND friendships.requester_id <> EXCLUDED.requester_id
+          RETURNING accepted, requester_id
         `, ids)
       : await db.query(`
           UPDATE friendships SET accepted = true
@@ -122,7 +125,7 @@ function mountFriends(app, io, db, readAccount, acceptsOrigin, isPlaying, online
 
   app.delete("/api/friends/:id", requireOrigin, signedIn, validatePlayer, async (_request, response) => {
     const { playerId, otherId } = response.locals;
-    const { rows } = await db.query(`DELETE FROM friendships WHERE ${pair} RETURNING first_id`, [playerId, otherId]);
+    const { rows } = await db.query(`DELETE FROM friendships WHERE ${pair} AND ($3::boolean = false OR (NOT accepted AND requester_id = $2)) RETURNING first_id`, [playerId, otherId, _request.query.pending === "1"]);
     if (rows.length) friendshipChanged([playerId, otherId]);
     response.json({ relationship: "none" });
   });

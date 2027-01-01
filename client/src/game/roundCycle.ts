@@ -1,3 +1,4 @@
+import { available, entryScore, sameVisit } from "../../../shared/participants.ts";
 import { GAME_CONFIG } from "../config/gameConfig.ts";
 import { createRound } from "./createRound.ts";
 import type { GameState, GamePlayer } from "./gameTypes";
@@ -8,7 +9,7 @@ import { logDeal } from "./matchJournal.ts";
 import { dealAnonymousProfiles } from "./anonymousProfiles.ts";
 import roundTiming from "../../../shared/roundTiming.json" with { type: "json" };
 
-type RoundMember = Pick<HubPlayer, "id" | "pseudo" | "connected" | "accountId" | "isBot" | "zeroScoreRound">;
+type RoundMember = Pick<HubPlayer, "id" | "pseudo" | "connected" | "accountId" | "isBot" | "zeroScoreRound" | "visit" | "waitingForBot">;
 
 export function variantsChanged(previous: GameVariants, next: GameVariants) {
   return (Object.keys(previous) as (keyof GameVariants)[]).some((key) => previous[key] !== next[key]);
@@ -74,38 +75,33 @@ export function startNextRound(
   const isUnranked = state.startingNextRound ? state.nextRoundUnranked : state.isUnranked;
   const switchingMode = isUnranked !== state.isUnranked;
   const previousRanks = new Map((switchingMode ? [] : rankPlayers(state.players)).map(({ player, rank }) => [player.id, rank]));
-  const departedScores = { ...(switchingMode ? state.otherModeScores : state.departedScores) };
-  const otherModeScores = switchingMode ? { ...state.departedScores, ...Object.fromEntries(state.players.map(
-    ({ id, pseudo, totalScore, scoreHistory }) => {
-      const alias = state.anonymousProfiles?.[id]?.pseudo;
-      return [id, { totalScore, scoreHistory, displayName: alias ?? pseudo, ...(alias && { anonymous: true as const }) }];
-    })) } : state.otherModeScores;
-  const startingScore = Math.max(0, ...(switchingMode
-    ? Object.values(departedScores).map(({ totalScore }) => totalScore)
-    : state.players.map(({ totalScore }) => totalScore)));
-  const players = state.players.filter(({ hasLeft }) => !hasLeft)
-    .map((player) => {
-      const score = switchingMode ? departedScores[player.id] ?? { totalScore: startingScore, scoreHistory: [] } : player;
-      delete departedScores[player.id];
-      return { ...player, totalScore: score.totalScore, scoreHistory: score.scoreHistory,
-        pseudo: members.find(({ id }) => id === player.id)?.pseudo ?? player.pseudo, previousRank: previousRanks.get(player.id) };
-    });
-  const previousIds = new Set(players.map(({ id }) => id));
-  for (const { id, pseudo, hasLeft, totalScore, scoreHistory } of state.players) {
-    if (!hasLeft || switchingMode) continue;
+  const present = members.filter(available);
+  if (present.length < GAME_CONFIG.players.min || !present.some(p => !p.isBot)) return state;
+  const history = { ...state.departedScores };
+  for (const { id, pseudo, totalScore, scoreHistory, visit, hasLeft } of state.players) {
     const alias = state.anonymousProfiles?.[id]?.pseudo;
-    departedScores[id] = { totalScore, scoreHistory, displayName: alias ?? pseudo, ...(alias && { anonymous: true }) };
+    history[id] = { totalScore, scoreHistory, displayName: alias ?? pseudo, visit,
+      ...(alias && { anonymous: true }), absent: !hasLeft };
   }
-  const arrivals = members.filter(({ id, connected }) => connected && !previousIds.has(id))
-    .map(({ id, pseudo, accountId, isBot, zeroScoreRound }) => {
-      const score = zeroScoreRound === roundNumber + 1 ? { totalScore: 0, scoreHistory: [] }
-        : departedScores[id] ?? { totalScore: startingScore, scoreHistory: [startingScore] };
-      delete departedScores[id];
-      return { id, pseudo, accountId, isBot, ...score };
-    });
-  const participants = [...players, ...arrivals];
-  const present = new Set(members.map(({ id }) => id));
-  if (participants.filter(({ id }) => present.has(id)).length < GAME_CONFIG.players.min) return state;
+  const otherModeScores = switchingMode ? history : state.otherModeScores;
+  const departedScores = { ...(switchingMode ? state.otherModeScores : history) };
+  const returning = new Set<string>();
+  for (const [id, score] of Object.entries(departedScores)) {
+    const member = members.find(p => p.id === id);
+    const reserved = sameVisit({ id, visit: score.visit }, member) && score.absent !== false;
+    if (reserved) returning.add(id);
+    departedScores[id] = { ...score, absent: reserved, imputed: undefined };
+  }
+  const initial = entryScore([...returning].map(id => departedScores[id].totalScore), Math.max);
+  const players = state.players.filter(p => !p.hasLeft && present.some(m => sameVisit(p, m)));
+  const participants = present.map(({ id, pseudo, accountId, isBot, visit }) => {
+    const old = departedScores[id];
+    const totalScore = returning.has(id) ? old.totalScore : initial(old?.totalScore);
+    delete departedScores[id];
+    return { id, pseudo, accountId, isBot, visit, totalScore,
+      scoreHistory: returning.has(id) ? old.scoreHistory : [totalScore],
+      previousRank: returning.has(id) ? previousRanks.get(id) : undefined };
+  });
   const next = { ...createRound(participants, result.nextVariants, state.endThreshold, roundNumber + 1, Math.random, true), isUnranked };
   return {
     ...(state.journal ? logDeal({ ...next, matchId: state.matchId, journal: state.journal }, now) : next),

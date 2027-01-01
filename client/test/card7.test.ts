@@ -1,4 +1,5 @@
-import { choose, project } from "../../shared/card7/view.ts";
+import { advanceRound, choose, project } from "../../shared/card7/view.ts";
+import type { Hub } from "../../shared/hubTypes.ts";
 import { addVisit, card7Round, newSession } from "../../shared/card7/session.ts";
 import { trackTableMatch, type TableMatch } from "../../shared/tableSession.ts";
 import { botChoice } from "../../shared/card7/bot.ts";
@@ -8,6 +9,36 @@ import { deck, deckSize, score, type Card } from "../../shared/card7/deck.ts";
 import { botDelay, start, play, leave, nextRound, swaps, targets, type Game } from "../../shared/card7/engine.ts";
 
 const random = () => 0;
+
+test("Card7 conserve chaque cumul réservé et protège le retour volontaire en même temps que deux arrivées", () => {
+  for (const base of [-10, 0, 15]) {
+    const game = setup([[1],[2],[3]], []);
+    game.phase = "results";
+    game.decision = null;
+    game.players.forEach((p,i) => { p.total = [base+5,base,base-5][i]; });
+    const hub = { players:["0","1","2","3","4"].map(id => ({
+      id, connected:id!=="1", visit:id==="2"?2:1, isBot:id==="4",
+    })), seconds:30, endThreshold:200 } as Hub;
+    assert.ok(advanceRound(game, hub, 1000));
+    assert.deepEqual(game.reserved, { 1:base });
+    assert.deepEqual(Object.fromEntries(game.players.map(p => [p.id,p.total])), {0:base+5,2:base-5,3:base,4:base});
+    assert.ok(!game.players.some(p => p.id === "1"));
+  }
+});
+
+test("Card7 au délai du Swap, la première carte sélectionnée est échangée une seule fois", () => {
+  const game = setup([[1,2],[3,4]], ["swap"]);
+  assert.ok(choose(game, "0", "draw", 1));
+  const selected = game.players[1].cards[1].id;
+  const deadline = game.decision!.deadline;
+  const command = {version:game.version,playerId:"0",action:"timeout" as const};
+  assert.equal(play(game,command,deadline-1,random,selected),false);
+  assert.equal(choose(game,"0",swaps(game)[0],deadline),false);
+  assert.ok(play(game,command,deadline,random,selected));
+  assert.ok(game.players[0].cards.some(c => c.id === selected));
+  assert.equal(play(game,command,deadline+1,random,selected),false);
+  conserved(game);
+});
 type Face = number | Exclude<Card["kind"], "number" | "minus">;
 function take(stock: Card[], face: Face) {
   const index = stock.findIndex(card => card.kind === "number" ? card.value === face :
@@ -643,7 +674,7 @@ test("Card7 : après un départ, zéro pour la manche et arrivée au tour suivan
   assert.equal(game.history[0][1].points, 0);
   assert.ok(nextRound(game, 0, random, ["3"]));
   assert.deepEqual(game.players.map(p => p.id).sort(), ["0","2","3"]);
-  assert.equal(game.players.find(p=>p.id === "3")?.total, 0);
+  assert.equal(game.players.find(p=>p.id === "3")?.total, 1);
   conserved(game);
 });
 

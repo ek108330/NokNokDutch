@@ -1,13 +1,20 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Users } from "lucide-react";
 import type { BotDifficulty, HubPlayer } from "../../../shared/hubTypes";
 import { BotDifficultyBadge } from "./BotDifficultyBadge";
+
+export function Prompt({ children, close }: { children: ReactNode; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return <dialog className="game-settings hub-management" ref={ref} onCancel={close}>{children}</dialog>;
+}
 
 export type HubManagementOptions = {
   members: HubPlayer[];
   botDifficulty?: BotDifficulty;
   onRemove: (playerId: string) => void;
-  onAddBot?: () => void;
+  onAddBot?: (solo?: boolean) => void;
+  masked?: boolean;
 };
 
 type Props = HubManagementOptions & { titleId: string; onBack: () => void; onClose: () => void; backLabel?: string };
@@ -58,12 +65,13 @@ export function ManageTableButton({ management, lobby = false }: { management: H
   </>;
 }
 
-export default function HubManagement({ members, botDifficulty, onRemove, onAddBot, titleId, onBack, onClose,
+export default function HubManagement({ masked, members, botDifficulty, onRemove, onAddBot, titleId, onBack, onClose,
   backLabel = "Retour aux paramètres" }: Props) {
-  const [removalTarget, setRemovalTarget] = useState<string | null>(null);
+  const [removalTarget, setRemovalTarget] = useState<HubPlayer | null>(null);
   const description = useId();
   const guests = members.filter(({ isHost }) => !isHost);
-  const target = guests.find(({ id }) => id === removalTarget);
+  const target = guests.find(p => p.id === removalTarget?.id && p.visit === removalTarget.visit);
+  const add = () => onAddBot?.();
 
   return (
     <>
@@ -93,17 +101,17 @@ export default function HubManagement({ members, botDifficulty, onRemove, onAddB
                 <li key={guest.id}>
                   <span>
                     <strong>{guest.pseudo}</strong>
-                    <small>{guest.isBot && botDifficulty ? <BotDifficultyBadge difficulty={botDifficulty} /> :
+                    <small>{masked ? (guest.connected ? "Connecté" : "Déconnecté") : guest.isBot && botDifficulty ? <BotDifficultyBadge difficulty={botDifficulty} /> :
                       guest.isBot ? "Bot" : guest.connected ? "Connecté" : "Déconnecté"}</small>
                   </span>
-                  {guest.connected && <button type="button" onClick={() => setRemovalTarget(guest.id)}
-                    aria-label={`Retirer ${guest.pseudo}`}>Retirer</button>}
+                  <button type="button" onClick={() => guest.isBot ? onRemove(guest.id) : setRemovalTarget(guest)}
+                    aria-label={`Retirer ${guest.pseudo}`}>Retirer</button>
                 </li>
               ))}
             </ul>
           ) : <p>Aucun invité à cette table.</p>}
           <div className="hub-management-actions">
-            {onAddBot && <button type="button" onClick={onAddBot}>Ajouter un bot</button>}
+            {onAddBot && <button type="button" onClick={add}>Ajouter un bot</button>}
             <button type="button" onClick={onClose}>Fermer</button>
           </div>
         </>

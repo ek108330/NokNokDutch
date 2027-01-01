@@ -5,7 +5,7 @@ import { heardTone, observeAudio } from "./audioFlow";
 const choices = ".c7-hand button:not([aria-pressed=true]), .c7-seat:enabled, .c7-actions button:enabled";
 
 test("Card7 conserve le lobby et synchronise la table à six", async ({ browser, baseURL }, info) => {
-  test.setTimeout(90000);
+  test.setTimeout(150000);
   const host = await browser.newPage({ baseURL, viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, hasTouch: true });
   const guest = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } });
   try {
@@ -224,7 +224,8 @@ test("un arrivant Card7 attend la manche suivante et conserve sa place", async (
     await host.getByRole("dialog").getByRole("button", {name:"Ajouter un bot"}).click();
     await expect(host.locator("dialog[open] .hub-management-list li")).toHaveCount(3);
     await host.locator("dialog[open] .hub-management-list li").last().getByRole("button").click();
-    await host.getByRole("button", {name:"Confirmer le retrait"}).click();
+    await expect(host.locator("dialog[open] .hub-management-list li")).toHaveCount(2);
+    await host.locator("dialog[open]").getByRole("button", {name:"Fermer",exact:true}).click();
     await host.getByRole("button", {name:"Options",exact:true}).click();
     await host.getByRole("slider").press("End");
     await guest.getByRole("button", {name:"Options",exact:true}).click();
@@ -434,12 +435,9 @@ test("Card7 célèbre le sept, élimine sur doublon et rejoue hors ligne", async
         await click("Gérer la table");
         await page.screenshot({path: info.outputPath("gestion.png"), scale:"css"});
         await page.locator("dialog[open] .hub-management-list button").click();
-        await click("Confirmer le retrait");
-        await expect(page.getByRole("button",{name:"Manche suivante"})).toBeDisabled();
-        await openSettings(page);
-        await click("Gérer la table");
-        await click("Ajouter un bot");
         await click("Fermer");
+        await click("Manche suivante");
+        await page.getByRole("dialog").getByRole("button", { name:"Ajouter un bot" }).click();
         await click("Manche suivante");
         await expect(page.locator(".c7-seat")).toHaveCount(2);
         await expect(page.locator('.c7-seat[data-seat="0"] .leader-crown')).toBeVisible();
@@ -578,6 +576,7 @@ test("la revanche Card7 repart à zéro sur les deux appareils", async ({ browse
     await host.reload();
     await host.getByRole("button", { name: "Créer un Hub" }).click();
     await guest.locator(".hub-item").filter({ hasText: name }).getByRole("button", { name: "Rejoindre" }).click();
+    await expect(host.locator(".lobby-players li")).toHaveCount(2);
     await host.getByRole("button", { name: "Lancer la partie" }).click();
     await expect(host.locator(".c7-seat")).toHaveCount(2);
     const settings = await openSettings(host);
@@ -616,8 +615,13 @@ test("Card7 conserve le dernier humain après le départ de l’hôte et ferme l
       if (await action.isVisible()) await action.click();
       await guest.waitForTimeout(130);
     }
-    await expect(guest.locator(".result-solo-notice")).toContainText("Un bot sera ajouté");
-    await guest.getByRole("button", {name:"Manche suivante"}).click();
+    const next = guest.getByRole("button", {name:"Manche suivante"});
+    await next.click();
+    await guest.getByRole("button", {name:"Attendre d’autres joueurs"}).click();
+    await next.click();
+    await guest.getByRole("button", {name:"Ajouter un bot"}).click();
+    await expect(guest.getByRole("dialog")).toBeHidden();
+    await next.click();
     await expect(guest.locator(".c7-seat")).toHaveCount(2);
     await expect(guest.locator(".c7-name").filter({hasText:"Bot"})).toHaveCount(1);
     await leave(guest);

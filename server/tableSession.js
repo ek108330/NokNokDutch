@@ -1,5 +1,6 @@
 const { trackTableMatch } = require("../shared/tableSession.ts");
 const { card7Round } = require("../shared/card7/session.ts");
+const { sameVisit } = require("../shared/participants.ts");
 
 // Each new admission creates a distinct seat object, even when reusing a return token.
 // Retain personal totals across reconnects, bot replacements and game changes.
@@ -8,6 +9,7 @@ const visits = new WeakMap();
 function recordTableRound(hub, number, scores, roundWinners, winners, rows) {
   for (const player of hub.players) {
     if (player.isBot || player.waitingForBot || !scores.has(player.id)) continue;
+    if (hub.roundMembers && !hub.roundMembers.some(p => sameVisit(p, player))) continue;
     const matches = visits.get(player) ?? [];
     const row = rows?.find(r => r.id === player.id);
     trackTableMatch(matches, hub.gameId ?? "dutch", hub.gameNumber, {

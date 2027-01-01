@@ -1,3 +1,4 @@
+import { canDeal } from "../../../shared/participants";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { BotDifficulty, HubPlayer } from "../../../shared/hubTypes";
 import { GAME_CONFIG } from "../config/gameConfig";
@@ -86,7 +87,7 @@ export function useRoundTurn({
   const ownVersion = members.find(({ id }) => id === playerId)?.connectionVersion;
   const hostVersion = members.find(({ id }) => id === hostId)?.connectionVersion;
   const receiveLink = `${gameNumber}/${hostId}/${hostVersion}/${ownVersion}/${!!remoteEngine}`;
-  const enoughPlayers = members.length >= GAME_CONFIG.players.min;
+  const enoughPlayers = canDeal(members);
   const hostDeadline = hostRound ? getDeadline(hostRound, firstDeadline) : null;
   const hostRoundNumber = hostRound?.roundNumber;
   const hostPhase = hostRound?.phase;
@@ -246,8 +247,8 @@ export function useRoundTurn({
   const startingNext = scene?.phase === "results" && !!scene.startingNextRound;
   const soloContinuation = !practice && !gameFinished && !startingNext && !paused && !seatingFriends &&
     scene?.phase === "results" && resultsRound === scene.roundNumber && !scene.result.gameWinnerIds.length &&
-    members.length === 1 && members[0].id === playerId && members[0].connected && !members[0].isBot && !spectating;
-  const showStartNext = !spectating && (managesTable || remaining <= 0 || startingNext || soloContinuation) &&
+    managesTable && !enoughPlayers;
+  const showStartNext = (managesTable || !spectating) && (managesTable || remaining <= 0 || startingNext || soloContinuation) &&
     scene?.phase === "results" && !scene.result.gameWinnerIds.length;
   const canStartNext = showStartNext && !paused && !seatingFriends && !waitingForClock && (enoughPlayers || soloContinuation) && !startingNext &&
     (practice || resultsRound === scene?.roundNumber) && (isHost || hostConnected);
