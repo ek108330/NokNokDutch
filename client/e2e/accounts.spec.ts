@@ -389,6 +389,7 @@ test("les demandes attendent les résultats Card7 et une ancienne ligne ne perme
     await ask(spectator,guest);
     await ask(host,spectator);
     await expect(spectator.locator(".friend-alerts")).toContainText("AnnaTable");
+    await expect(spectator.locator(".friend-alerts")).toHaveCSS("background-color", "rgb(9, 31, 56)");
     await expect(guest.locator(".friend-alerts")).toHaveCount(0);
     for (let i=0; i<70 && !await host.locator(".round-results").isVisible(); i++) {
       for (const p of [host,guest]) {
@@ -401,6 +402,8 @@ test("les demandes attendent les résultats Card7 et une ancienne ligne ne perme
     const hand = host.getByRole("region",{name:"Main de BenoitTable"});
     await hand.click();
     const dialog = host.getByRole("dialog");
+    await expect(dialog).toHaveCSS("background-color", "rgb(9, 31, 56)");
+    await host.screenshot({path: info.outputPath("actions-card7.png"), scale:"css"});
     await expect(dialog.getByRole("button",{name:"Ajouter en ami"})).toBeVisible();
     await dialog.getByRole("button",{name:"Retirer"}).click();
     await dialog.getByRole("button",{name:"Annuler"}).click();
@@ -442,19 +445,26 @@ test("les demandes multiples, croisées et la reprise sur un second appareil res
     await Promise.all([request(benoit, anna), request(clara, anna)]);
     const alerts = anna.locator(".friend-alerts");
     await expect(alerts.locator("div:has(> button)")).toHaveCount(2);
+    await expect(alerts).toHaveCSS("background-color", "rgb(35, 93, 67)");
     await anna.screenshot({path: info.outputPath("demandes.png"), scale:"css"});
     await alerts.getByRole("button", {name:"Répondre plus tard à ClaraLiens"}).click();
     await alerts.getByRole("button", {name:"Accepter la demande de BenoitLiens"}).click();
     await expect(alerts).toHaveCount(0);
     for (const p of [anna, benoit]) await expect(p.locator(".friend-confirmed")).toHaveCount(1);
+    await expect(anna.locator(".friend-confirmed")).toHaveCSS("background-color", "rgb(35, 93, 67)");
     await anna.reload();
     await expect(anna.getByRole("button", {name:"Créer un Hub"})).toBeVisible();
+    await clara.getByRole("button", { name: "Jeux", exact: true }).click();
+    await clara.getByRole("button", { name: "Card7", exact: true }).click();
     await request(benoit, clara);
+    await expect(clara.locator(".friend-alerts")).toHaveCSS("background-color", "rgb(9, 31, 56)");
+    await clara.screenshot({path: info.outputPath("demandes-card7.png"), scale:"css"});
     await clara.locator(".friend-alerts").getByRole("button", {name:"Refuser la demande de BenoitLiens"}).click();
     await expect(clara.locator(".friend-alerts")).toHaveCount(0);
     await expect(alerts).toHaveCount(0);
     await request(anna, clara);
     await expect(clara.locator(".friend-confirmed")).toContainText("AnnaLiens");
+    await expect(clara.locator(".friend-confirmed")).toHaveCSS("background-color", "rgb(9, 31, 56)");
     await anna.getByRole("button", {name:"Créer un Hub"}).click();
     await expect(anna.locator(".lobby-players li")).toHaveCount(1);
     const second = await browser.newPage({baseURL, storageState:await anna.context().storageState()});

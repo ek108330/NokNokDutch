@@ -1,5 +1,6 @@
 body:has([data-cardz-game="card7"]) {
   --tile-tint: 16 48 78;
+  --popup-background: #091f38;
   --tile-opacity: 96%;
   --tile-background: rgb(var(--tile-tint) / var(--tile-opacity));
   --tile-hover-background: #19496d;
@@ -366,11 +367,10 @@ body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 .home-page[data-game="card7"] :is(.threshold-setting span, .chat-system strong, .empty-hubs) { color: #173855; }
 .home-page[data-game="card7"] :is(.chat-composer button, .home-offline-switch span) { background: #0e304d; color: #ffe198; }
 .home-page[data-game="card7"] .home-offline-switch[aria-checked="true"] span { background: #be8622; }
-body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-settings {
-  background: #091f38;
+body:has([data-cardz-game="card7"]) .hub-management.game-settings {
   border-color: #dfb55d;
-  --tile-tint: 9 31 56;
 }
+body:has([data-cardz-game="card7"]) .hub-management::backdrop { background: rgb(4 21 43 / 75%); }
 @container (aspect-ratio > 1/1) {
   .c7-table .c7-seat { width: 30%; --size: min(5cqw, 9cqh, 54px); font-size: clamp(11px,3.8cqh,18px); }
 
@@ -572,7 +572,7 @@ body:has(.home-page[data-game="card7"], .c7-screen) .hub-management.game-setting
 
 [data-cardz-game="card7"] .result-cards { --size: clamp(14px, 4.8vw, 29px); align-items: center; }
 [data-cardz-game="card7"] .result-cards .c7-card { max-width: 16%; }
-.c7-guide { position: absolute; z-index: 4; inset: 5%; overflow: auto; padding: 12px; background: #071d34; border: 1px solid var(--rail); border-radius: 14px; }
+.c7-guide { position: absolute; z-index: 4; inset: 5%; overflow: auto; padding: 12px; background: var(--popup-background); border: 1px solid var(--rail); border-radius: 14px; }
 .c7-guide p { display: flex; gap: 12px; align-items: center; --size: 32px; }
 .c7-guide .c7-card { flex: none; }
 .c7-guide button { min-height: 40px; background: var(--metal); color: var(--ink); border-radius: 10px; }

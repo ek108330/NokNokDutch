@@ -7,6 +7,7 @@
 body {
   --tile-tint: 35 93 67;
   --tile-opacity: 50%;
+  --popup-background: rgb(var(--tile-tint));
   --tile-background: rgb(var(--tile-tint) / var(--tile-opacity));
   --tile-hover-background: color-mix(in srgb, var(--tile-background) 85%, rgb(127 127 127 / var(--tile-opacity)));
   --tile-ink: #f8fff9;
@@ -1324,7 +1325,7 @@ button.lobby-player-name {
   overflow: auto;
   overscroll-behavior: contain;
   border: 0;
-  background: #102f29;
+  background: var(--popup-background);
 }
 
 /* Cartes FicoDutch */
@@ -2017,13 +2018,9 @@ button.lobby-player-name {
   padding: 20px;
   border: 1px solid #b79a55;
   border-radius: 14px;
-  background: var(--tile-background);
+  background: var(--popup-background);
   color: var(--tile-ink);
   text-align: left;
-}
-
-.hub-management.game-settings[aria-labelledby="leave-table-title"] {
-  background: rgb(var(--tile-tint));
 }
 
 .hub-management::backdrop {
@@ -5230,7 +5227,7 @@ body[data-personal-theme]:not([data-personal-theme="standard"]) .hub-management 
   background-image: linear-gradient(var(--tile-background), var(--tile-background)), var(--theme-art);
 }
 
-body[data-personal-theme] .hub-management:is(.table-management-panel, .home-theme-dialog) {
+body[data-personal-theme]:not([data-personal-theme="standard"]) .hub-management:is(.table-management-panel, .home-theme-dialog) {
   background: rgb(var(--tile-tint) / 96%);
 }
 

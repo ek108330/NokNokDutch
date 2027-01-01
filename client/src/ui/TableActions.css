@@ -11,8 +11,8 @@
   border: 1px solid #dcb965;
   border-radius: 16px;
   padding: 12px;
-  color: #fff7e2;
-  background: #102b46;
+  color: var(--tile-ink);
+  background: var(--popup-background);
   font: 600 .9rem/1.35 system-ui;
   box-shadow: 0 6px 24px #0005;
 }
