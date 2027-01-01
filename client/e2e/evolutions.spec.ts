@@ -52,6 +52,108 @@ test("les invités gardent leurs initiales et leur aide après une reconnexion",
   } finally { await context.close(); }
 });
 
+for (const game of ["dutch", "card7"]) {
+  test(`${game} • reprise du même siège après coupure, second appareil et conflit hors ligne`, async ({ browser, baseURL }, info) => {
+    test.setTimeout(85_000);
+    const host = await browser.newPage({ baseURL });
+    const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+    const player = await ctx.newPage();
+    const session = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("ficodutch-hub-session") ?? "null"));
+    const table = (page: Page) => page.locator(game === "dutch" ? ".game-table" : ".c7-seat").first();
+    try {
+      const owner = "Hote" + game;
+      for (const page of [host, player]) {
+        await page.context().addInitScript(id => localStorage.setItem("cardz-game", id), game);
+        const account = await page.request.post("http://127.0.0.1:15301/api/accounts", {
+          headers: { Origin: baseURL! }, data: { handle: page === host ? owner : "Joueur" + game, password: "essai" },
+        });
+        expect(account.ok()).toBe(true);
+        await page.goto("/");
+      }
+      await createHub(host).click();
+      await player.locator(".hub-item").filter({ hasText: owner }).getByRole("button", { name: "Rejoindre" }).click();
+      await expect(roster(host).getByRole("listitem")).toHaveCount(2);
+      await host.getByRole("button", { name: "Lancer la partie" }).click();
+      await expect(table(player)).toBeVisible({ timeout: 20_000 });
+      const first = await session(player);
+      await player.reload();
+      await expect(table(player)).toBeVisible({ timeout: 12_000 });
+      expect((await session(player)).lease).toBeGreaterThan(first.lease);
+      // Simule la perte de la réponse précédente avant son enregistrement.
+      await player.evaluate(saved => sessionStorage.setItem("ficodutch-hub-session", JSON.stringify(saved)), first);
+      await player.reload();
+      await expect(table(player)).toBeVisible({ timeout: 12_000 });
+      expect((await session(player)).playerId).toBe(first.playerId);
+
+      const other = await ctx.newPage();
+      await other.goto("/");
+      const resume = other.getByRole("button", { name: "Reprendre", exact: true });
+      await expect(resume).toBeEnabled();
+      await resume.click();
+      await expect(other.locator(".home-notice")).toContainText("autre appareil");
+      await expect(table(player)).toBeVisible();
+      expect(await session(other)).toBeNull();
+      await other.screenshot({ path: info.outputPath("appareil-actif.png"), scale: "css" });
+      await player.close();
+
+      // Le premier appui est interrompu avant l'envoi. La nouvelle connexion doit le rejouer.
+      await other.evaluate(async () => {
+        const url = "/src/network/socket.ts";
+        const { socket } = await import(url);
+        socket.auth = { buildRevision: "ancienne-version" };
+        const emit = socket.emit;
+        socket.emit = function (event: string, ...args: unknown[]) {
+          if (event === "hub:join") {
+            socket.emit = emit;
+            socket.io.engine.close();
+            return socket;
+          }
+          return emit.call(socket, event, ...args);
+        };
+      });
+      await resume.click();
+      await expect(table(other)).toBeVisible({ timeout: 16_000 });
+      expect((await session(other)).playerId).toBe(first.playerId);
+      await other.close();
+
+      const local = await ctx.newPage();
+      await local.addInitScript(() => Object.assign(window, { noknokDutchNativeOnline: false }));
+      await local.goto("/");
+      await local.getByRole("button", { name: "Créer un hub hors ligne" }).click();
+      await local.getByRole("button", { name: "Ajouter un bot" }).click();
+      await expect(roster(local).getByRole("listitem")).toHaveCount(2);
+      await local.evaluate(() => {
+        Object.assign(window, { noknokDutchNativeOnline: true });
+        window.dispatchEvent(new CustomEvent("ficodutch:native-network", { detail: true }));
+      });
+      const choice = local.getByRole("dialog", { name: "Reprendre en ligne ?" });
+      await expect(choice).toBeVisible();
+      expect(await session(local)).toBeNull();
+      await local.screenshot({ path: info.outputPath("choix-hors-ligne.png"), scale: "css" });
+      await choice.getByRole("button", { name: "Annuler" }).click();
+      await expect(choice).toBeHidden();
+      await expect(roster(local).getByRole("listitem")).toHaveCount(2);
+      expect(await session(local)).toBeNull();
+      await local.evaluate(() => {
+        Object.assign(window, { noknokDutchNativeOnline: false });
+        window.dispatchEvent(new CustomEvent("ficodutch:native-network", { detail: false }));
+      });
+      await local.setViewportSize({ width: 780, height: 360 });
+      await local.evaluate(() => {
+        Object.assign(window, { noknokDutchNativeOnline: true });
+        window.dispatchEvent(new CustomEvent("ficodutch:native-network", { detail: true }));
+      });
+      await expect(choice).toBeInViewport({ ratio: 1 });
+      await local.screenshot({ path: info.outputPath("choix-paysage.png"), scale: "css" });
+      await choice.getByRole("button", { name: "Reprendre" }).click();
+      await expect(table(local)).toBeVisible({ timeout: 12_000 });
+      expect((await session(local)).playerId).toBe(first.playerId);
+      await local.reload();
+      await expect(roster(local).getByRole("listitem")).toHaveCount(2);
+    } finally { await ctx.close(); await host.close(); }
+  });
+}
+
 test("un nouveau compte affiche H-24 et aucun rang dans le classement", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await register(page, "JoueurProtege", testInfo.outputPath("inscription-icone-mobile.png"));

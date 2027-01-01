@@ -943,11 +943,17 @@ io.on("connection", (socket) => {
       ? p.accountId === identity.id
       : (identity.guestId && p.guestId === identity.guestId) || (token && p.token === token)));
   }
-  function publishReservation() {
+  function reservations() {
     const guest = socket.data.guest;
     const identity = accountIdentity(socket) ?? (guest?.expiresAt > Date.now() && { guestId: guest.id });
-    const reserved = identity && [...listHubs()].find(hub => reservedSeat(hub, identity));
-    socket.emit("hub:reserved", reserved?.id ?? null);
+    if (!identity) return [];
+    return [...listHubs()].filter(hub => !closing.has(hub.id) && reservedSeat(hub, identity))
+      .sort((a, b) => Number(b.gameStarted && !b.gameFinished) - Number(a.gameStarted && !a.gameFinished));
+  }
+  function publishReservation() {
+    const ids = reservations().map(hub => hub.id);
+    socket.emit("hub:reserved", ids[0] ?? null);
+    socket.emit("hub:reservations", ids);
   }
   onEvent("hubs:watch", (enabled) => {
     hubSync?.watch(socket, enabled);
@@ -1216,22 +1222,28 @@ io.on("connection", (socket) => {
     });
   });
 
-  onEvent("hub:join", async (data) => {
-    if (socket.data.offlineMode || !checkClientBuild(socket)) return;
+  onEvent("hub:join", async (data, acknowledge) => {
+    const reply = data?.resumeOnly === true && typeof acknowledge === "function" ? acknowledge : null;
+    const refuse = message => reply ? reply(null, Date.now(), message) : socket.emit("hub:error", message);
+    if (socket.data.offlineMode) return refuse("Désactive le mode hors ligne pour reprendre cette partie.");
     const hubId = data?.hubId;
     if (typeof hubId !== "string" || !hubId) {
-      socket.emit("hub:error", "Informations invalides.");
+      refuse("Informations invalides.");
       return;
     }
     const order = ++admissionOrder;
     try { await admit(socket, data, async (identity) => {
+      // Une place existante suit les mêmes règles que hub:resume, même après une mise à jour.
       const reserved = reservedSeat(getHub(hubId), identity, data.returnToken);
-      if (reserved && !closing.has(hubId)) {
-        return resumeSeat({ hubId, token: reserved.token, lease: reserved.lease }, (membership, at) => {
+      if (reserved) {
+        return resumeSeat({ hubId, token: reserved.token, lease: reserved.lease }, (membership, at, reason) => {
+          if (reply) return reply(membership, at, reason);
           if (membership) socket.emit("hub:joined", membership, at);
-          else socket.emit("hub:error", "La reprise de cette place est indisponible.");
+          else refuse(reason);
         });
       }
+      if (data.resumeOnly) return refuse("Aucune place réservée pour cette identité dans ce Hub. Vérifie ton compte.");
+      if (!checkClientBuild(socket)) return;
       if (tournamentService?.isAllowed(identity) && await tournamentService.store.hasActive(identity.id)) {
         return socket.emit("hub:error", "Termine ta manche de tournoi avant de rejoindre un Hub.");
       }
@@ -1491,13 +1503,23 @@ io.on("connection", (socket) => {
     });
   });
 
-  onEvent("hub:claim", () => {
+  onEvent("hub:claim", (options, acknowledge) => {
     const id = accountIdentity(socket)?.id;
-    const existing = id && findAccountHub(id);
-    if (!existing || findPlayerHub(socket.id) || !existing.hub.authoritative && existing.hub.gameStarted) return;
-    const { hub, player } = existing;
-    resumeSeat({ hubId: hub.id, token: player.token, lease: player.lease }, (membership, at) => {
-      if (membership) socket.emit("hub:joined", membership, at);
+    if (!id && options?.guestToken) socket.data.guest = guestSessions.read(options.guestToken);
+    const candidates = reservations().filter(hub => !hub.gameFinished);
+    const active = candidates.filter(hub => hub.gameStarted);
+    const choices = active.length ? active : candidates;
+    const current = findPlayerHub(socket.id);
+    const hub = current?.hub ?? (choices.length === 1 ? choices[0] : undefined);
+    const player = hub && id && reservedSeat(hub, { id });
+    const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+    if (options?.inspect) return reply(active.map(h => h.id));
+    if (!player || (player.isHost && !hub.authoritative && hub.gameStarted)) {
+      return reply(null, Date.now(), choices.length > 1 ? "Plusieurs places réservées. Choisis le Hub à reprendre." : undefined);
+    }
+    resumeSeat({ hubId: hub.id, token: player.token, lease: player.lease }, (membership, at, reason) => {
+      if (typeof acknowledge === "function") acknowledge(membership, at, reason);
+      else if (membership) socket.emit("hub:joined", membership, at);
     });
   });
 
@@ -1506,25 +1528,31 @@ io.on("connection", (socket) => {
     resumeSeat(request, acknowledge);
   });
 
+  const occupiedSeat = "Tu as déjà une place active sur un autre appareil ou onglet. Ferme cette autre fenêtre, puis appuie sur « Reprendre ».";
   function resumeSeat(request, acknowledge) {
-    if (socket.data.offlineMode) return acknowledge(null, Date.now());
+    const refuse = reason => acknowledge(null, Date.now(), reason, reason === occupiedSeat);
+    if (socket.data.offlineMode || !socket.connected) return refuse("Connexion indisponible. Réessaie en ligne.");
     const table = getHub(request?.hubId);
+    if (!table || closing.has(table.id)) return refuse("Cette table est fermée ou n’existe plus.");
+    const accountId = accountIdentity(socket)?.id;
+    const seat = table.players.find(p => !p.isBot && p.token === request?.token);
+    if (!seat) return refuse("Cette place n’est plus réservée dans ce Hub.");
+    if (seat.accountId && seat.accountId !== accountId) return refuse("Reconnecte-toi au compte utilisé pour cette partie.");
+    if (seat.connected && seat.socketId !== socket.id) return refuse(occupiedSeat);
+    // Une coupure peut perdre la réponse contenant le nouveau numéro de connexion.
+    // Seule l’identité vérifiée du siège déconnecté peut resynchroniser ce numéro.
+    if (!seat.connected && (seat.accountId || (seat.guestId && guestSessions.read(request.guestToken)?.id === seat.guestId))) {
+      request = { ...request, lease: seat.lease };
+    }
     tryHostTransfer(table);
-    const resumed = resumeHub(socket.id, request, Date.now(), accountIdentity(socket)?.id);
+    const resumed = resumeHub(socket.id, request, Date.now(), accountId);
     if (!resumed) {
-      acknowledge(null, Date.now());
-      return;
+      return refuse(seat.isHost && table.gameStarted && !table.authoritative && !request.hasHostState
+        ? "Pour reprendre cette partie hébergée localement, utilise l’onglet d’origine."
+        : "La session de cette place a changé. Réessaie depuis le Hub avec le même compte.");
     }
-    const { previousSocketId, ...membership } = resumed;
+    const membership = { hub: resumed.hub, session: resumed.session };
     privateRequests.delete(socket.id);
-    if (previousSocketId) {
-      const previous = io.sockets.sockets.get(previousSocketId);
-      previous?.emit("hub:replaced");
-      previous?.disconnect(true);
-    }
-    if (previousSocketId && membership.session.isHost && membership.hub.hostPause) {
-      scheduleHostExpiry(membership.hub.id, membership.hub.hostPause.until);
-    }
     if ((membership.hub.authoritative || !membership.hub.gameStarted) && membership.session.isHost) {
       completeHostResume(socket.id);
       membership.hub = getPublicHub(getHub(membership.hub.id));

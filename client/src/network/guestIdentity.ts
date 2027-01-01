@@ -10,6 +10,10 @@ function readTicket() {
   catch { return ticket; }
 }
 
+export function savedGuestToken() {
+  return readTicket()?.token;
+}
+
 function saveTicket(value: GuestTicket) {
   ticket = value;
   try { localStorage.setItem(guestKey, JSON.stringify(value)); } catch {}

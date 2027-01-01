@@ -12,7 +12,7 @@ import type { TableMatch } from "../../shared/tableSession";
 import "./ui/Card7.css";
 import { tournamentNotifications } from "../../shared/tournamentNotifications";
 
-import { lazy, useState, useEffect, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
+import { lazy, useState, useEffect, useEffectEvent, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { GAME_CONFIG, hubStatusLabels } from "./config/gameConfig";
 import { updateHomeLayout } from "./config/homeLayout";
 import { tutorialChapterIds, tutorialChaptersByName, tutorialPath } from "./config/tutorialRoutes";
@@ -26,7 +26,7 @@ import { useHubDirectory } from "./network/useHubDirectory";
 import { useHubPeers } from "./network/useHubPeers";
 import { useHostTransfer } from "./network/useHostTransfer";
 import { readHubReturnToken, readHubSession, saveHubSession } from "./network/hubSession";
-import { readGuest, type GuestIdentity } from "./network/guestIdentity";
+import { readGuest, savedGuestToken, type GuestIdentity } from "./network/guestIdentity";
 import { serverNow, syncServerClock } from "./network/serverClock";
 import { pauseControlMs } from "../../shared/roundTiming.json";
 import type { Hub, HubAdmission, HubClosed, HubEnd, HubListing, HubMembership, HubSession, LegacyHubListing, LobbyChatMessage, RestartHubRequest, StartHubRequest } from "../../shared/hubTypes";
@@ -150,7 +150,10 @@ function App() {
   const gamesDialog = useRef<HTMLDialogElement>(null);
   const [pendingAdmission, setPendingAdmission] = useState<{ hubId: string; status: "waiting" | "capacity" | "next-round" } | null>(null);
   const [currentHub, setCurrentHub] = useState<CurrentHub | null>(null);
-  const [reservedHub, setReservedHub] = useState<string | null>(null);
+  const [reservedHubs, setReservedHubs] = useState<string[]>([]);
+  const [returningHub, setReturningHub] = useState<string>();
+  const requestedReturn = useRef<string | undefined>(undefined);
+  const beginReturn = useRef<(id: string) => void>(() => {});
   const [resumablePause, setResumablePause] = useState<number>();
   const pausedSince = currentHub?.manualPause?.startedAt;
   useEffect(() => {
@@ -169,7 +172,10 @@ function App() {
   const [offlineTable, setOfflineTable] = useState<OfflineTable>();
   const [offlineTableChecked, setOfflineTableChecked] = useState(false);
   const [dutchSnapshot, setDutchSnapshot] = useState<SavedMatch>();
-  const claimed = useRef(false);
+  const localTableOpen = useEffectEvent(() => !!offlineTable);
+  const [suspendedLocal, setSuspendedLocal] = useState(false);
+  const [onlineChoice, setOnlineChoice] = useState<string>();
+  const returnDialog = useRef<HTMLDialogElement>(null);
   const exitArchive = useRef<string>(undefined);
   const [offlineManagement, setOfflineManagement] = useState<HubManagementOptions>();
   const [legacyOffline, setLegacyOffline] = useState(false);
@@ -278,13 +284,15 @@ function App() {
   const card7 = (currentHub?.gameId ?? offlineTable?.hub.gameId ?? game.id) === "card7";
 
   useAndroidUpdate(isAndroid && onlineSignal && networkReady,
-    offlineTableChecked && !offlineTable && !offlineMode && !offlineModePending && !currentHub && !session &&
+    offlineTableChecked && !offlineTable && !returningHub && !offlineMode && !offlineModePending && !currentHub && !session &&
     !pendingAdmission && !recap && ["/", "/recompenses", "/mes-stats", "/mes-parties", "/joueurs"].includes(path));
 
   useEffect(() => {
     let active = true;
     void readOfflineTable().then((table) => {
-      if (active && table) setOfflineTable((opened) => opened ?? table);
+      if (!active || !table) return;
+      if (sessionRef.current && deviceOnline()) setSuspendedLocal(true);
+      else setOfflineTable((opened) => opened ?? table);
     }).catch(() => {}).finally(() => { if (active) setOfflineTableChecked(true); });
     const connection = () => {
       setOnlineSignal(deviceOnline());
@@ -301,6 +309,21 @@ function App() {
       window.removeEventListener("ficodutch:native-network", connection);
     };
   }, []);
+
+  // La sauvegarde reste dans IndexedDB pendant la partie en ligne.
+  useEffect(() => {
+    if (!suspendedLocal || session || currentHub || recap) return;
+    let active = true;
+    void readOfflineTable().then(table => {
+      if (active && table) setOfflineTable(table);
+    }).catch(() => {}).finally(() => { if (active) setSuspendedLocal(false); });
+    return () => { active = false; };
+  }, [suspendedLocal, session, currentHub, recap]);
+
+  useEffect(() => {
+    if (offlineTable && onlineChoice && networkReady) returnDialog.current?.showModal();
+    else returnDialog.current?.close();
+  }, [offlineTable, onlineChoice, networkReady]);
 
   useEffect(() => {
     if (!cachedTournamentOwner) return;
@@ -482,11 +505,14 @@ function App() {
     const load = () => void readGuest(controller.signal).then(setGuest, () => {
       if (!controller.signal.aborted) setSessionNotice("Impossible de préparer ta session invité. Réessaie.");
     });
+    const nativeNetwork = (event: Event) => { if ((event as CustomEvent<boolean>).detail) load(); };
     load();
     window.addEventListener("online", load);
+    window.addEventListener("ficodutch:native-network", nativeNetwork);
     return () => {
       controller.abort();
       window.removeEventListener("online", load);
+      window.removeEventListener("ficodutch:native-network", nativeNetwork);
     };
   }, [needsGuest]);
 
@@ -516,7 +542,9 @@ function App() {
       avatarSyncAccount.current = undefined;
       setCachedAccount(undefined);
     }
-    claimed.current = false;
+    requestedReturn.current = undefined;
+    setReturningHub(undefined);
+    setReservedHubs([]);
     setAccountSession(next);
     if (accountForEditor?.id === next.account?.id) return;
     resetSession();
@@ -646,7 +674,52 @@ function App() {
     currentHub?.manualPauseClock);
 
   useEffect(() => {
+    if (!offlineTableChecked) return;
     let resumeRetry: number | undefined;
+    let attempts = 0;
+    let claimAttempts = 0;
+
+    function finishReturn() {
+      window.clearTimeout(resumeRetry);
+      requestedReturn.current = undefined;
+      setReturningHub(undefined);
+    }
+
+    function failReturn(message: string) {
+      finishReturn();
+      setPreviewHubId(null);
+      setSessionNotice(message);
+      storeReady(true);
+    }
+
+    function retryReturn() {
+      if (!socket.connected) return; // onConnect reprend la demande pour le même Hub.
+      if (++attempts >= 3) return failReturn("Le serveur ne confirme pas la reprise. Vérifie ta connexion et réessaie.");
+      resumeRetry = window.setTimeout(sendReturn, 1_000);
+    }
+
+    function sendReturn() {
+      const hubId = requestedReturn.current;
+      const connection = socket.id;
+      if (!hubId || !socket.connected) return;
+      socket.timeout(5_000).emit("hub:join", {
+        hubId, resumeOnly: true, guestToken: savedGuestToken(), returnToken: readHubReturnToken(hubId) ?? undefined,
+      }, (error: Error | null, membership: HubMembership | null, at: number, reason?: string) => {
+        if (requestedReturn.current !== hubId || !socket.connected || socket.id !== connection) return;
+        if (error) return retryReturn();
+        if (membership) acceptMembership(membership, at);
+        else failReturn(reason ?? "Cette place n’est plus disponible.");
+      });
+    }
+    beginReturn.current = id => {
+      if (requestedReturn.current) return;
+      requestedReturn.current = id;
+      setReturningHub(id);
+      setPreviewHubId(null);
+      setSessionNotice(null);
+      attempts = 0;
+      sendReturn();
+    };
 
     function recoverMatch(saved: HubSession | null) {
       if (!saved?.matchId) return;
@@ -736,7 +809,14 @@ function App() {
     }
 
     function acceptMembership({ hub, session }: HubMembership, serverTime: number) {
-      setReservedHub(null);
+      finishReturn();
+      setReservedHubs([]);
+      if (localTableOpen()) {
+        setSuspendedLocal(true);
+        setOfflineTable(undefined);
+        setOfflineScene("menu");
+        setOnlineChoice(undefined);
+      }
       syncServerClock(serverTime);
       if (sessionRef.current && sessionRef.current.hubId !== hub.id) clearTable();
       if (!sessionRef.current) {
@@ -760,14 +840,41 @@ function App() {
       console.log("FicoDutch connecté au serveur :", socket.id);
       setServerUnavailable(false);
       const saved = sessionRef.current;
-      if (!saved) {
-        if (!claimed.current) socket.emit("hub:claim");
-        claimed.current = true;
+      const connectionId = socket.id;
+      if (requestedReturn.current) {
         storeReady(true);
+        sendReturn();
         return;
       }
-      claimed.current = true;
-      const connectionId = socket.id;
+      if (localTableOpen()) {
+        // Ne pas rattacher la place en arrière-plan, ni publier deux parties.
+        socket.timeout(5_000).emit("hub:claim", { inspect: true, guestToken: savedGuestToken() },
+          (error: Error | null, ids?: string[]) => {
+            if (!socket.connected || socket.id !== connectionId) return;
+            if (error) { resumeRetry = window.setTimeout(onConnect, 1_000); return; }
+            if (!localTableOpen()) return onConnect();
+            const id = saved && ids?.includes(saved.hubId) ? saved.hubId : ids?.length === 1 ? ids[0] : undefined;
+            setOnlineChoice(id);
+            storeReady(true);
+          });
+        return;
+      }
+      if (!saved) {
+        socket.timeout(5_000).emit("hub:claim", {}, (error: Error | null, membership: HubMembership | null, at: number, reason?: string) => {
+          if (!socket.connected || socket.id !== connectionId || sessionRef.current || requestedReturn.current) return;
+          if (error && ++claimAttempts < 3) {
+            resumeRetry = window.setTimeout(onConnect, 1_000);
+            return;
+          }
+          if (membership) acceptMembership(membership, at);
+          else {
+            if (error || reason) setSessionNotice(reason ?? "Reprise non confirmée. Sélectionne ton Hub pour réessayer.");
+            storeReady(true);
+          }
+        });
+        return;
+      }
+      let busyRetries = 0;
       const tryResume = async () => {
         if (saved.isHost && hostRoundRef.current?.hubId !== saved.hubId) {
           const checkpoint = await readHandoff().catch(() => undefined);
@@ -782,21 +889,19 @@ function App() {
           hubId: saved.hubId,
           token: saved.token,
           lease: saved.lease,
+          guestToken: savedGuestToken(),
           hasHostState: hostRoundRef.current?.hubId === saved.hubId,
-        }, (error: Error | null, membership: HubMembership | null, serverTime: number) => {
+        }, (error: Error | null, membership: HubMembership | null, serverTime: number, reason?: string, busy?: boolean) => {
           if (!socket.connected || socket.id !== connectionId || sessionRef.current?.token !== saved.token) return;
-          if (error) {
+          if (error || (busy && busyRetries++ < 3)) {
             resumeRetry = window.setTimeout(tryResume, 1_000);
           } else if (membership) {
             acceptMembership(membership, serverTime);
           } else {
-            const hostWithoutRound = saved.isHost && !hostRoundRef.current;
             clearTable();
             storeReady(true);
             recoverMatch(saved);
-            setSessionNotice(hostWithoutRound
-              ? "Pour reprendre une partie en tant qu’hôte, garde son onglet d’origine ouvert."
-              : "La reprise de ce Hub n’est plus disponible.");
+            setSessionNotice(reason ?? "La reprise de ce Hub n’est plus disponible.");
           }
         });
       };
@@ -857,6 +962,7 @@ function App() {
     }
 
     function onDisconnect() {
+      claimAttempts = 0;
       setOfflineMode(false);
       setOfflineModePending(false);
       if (hubRef.current?.gameStarted && hostRoundRef.current) pausedAt.current ??= performance.now();
@@ -871,6 +977,12 @@ function App() {
     }
 
     function onHubError(message: string) {
+      if (requestedReturn.current) return failReturn(message);
+      if (!hubRef.current && ("noknokDutchNativeOnline" in window || import.meta.env.MODE === "android")) {
+        setPreviewHubId(null);
+        setSessionNotice(message);
+        return;
+      }
       alert(message);
     }
 
@@ -923,7 +1035,10 @@ function App() {
       setSessionNotice("La partie est ouverte sur un autre appareil.");
     }
     socket.on("hub:replaced", replaced);
-    socket.on("hub:reserved", setReservedHub);
+    const reserved = (id: string | null) => setReservedHubs(current =>
+      !id ? [] : current.includes(id) ? current : [...current, id]);
+    socket.on("hub:reserved", reserved);
+    socket.on("hub:reservations", setReservedHubs);
     let active = true;
     const connect = () => {
       if (!deviceOnline()) return;
@@ -955,14 +1070,15 @@ function App() {
       socket.off("hub:created", acceptMembership);
       socket.off("hub:joined", acceptMembership);
       socket.off("hub:replaced", replaced);
-      socket.off("hub:reserved", setReservedHub);
+      socket.off("hub:reserved", reserved);
+      socket.off("hub:reservations", setReservedHubs);
       window.removeEventListener("online", connect);
       window.removeEventListener("offline", disconnectFromServer);
       window.removeEventListener("ficodutch:native-network", nativeNetwork);
       window.clearTimeout(resumeRetry);
       disconnectFromServer();
     };
-  }, [clearTable, enterVisit, navigate, selectGame, setPreviewHubId, storeHostRound, storeHub, storeReady, storeSession]);
+  }, [offlineTableChecked, clearTable, enterVisit, navigate, selectGame, setPreviewHubId, storeHostRound, storeHub, storeReady, storeSession]);
 
   useEffect(() => {
     if (!networkReady || !currentHub?.hostPause || currentHub.hostId !== playerId ||
@@ -1136,6 +1252,7 @@ function App() {
   }
 
   async function joinHub(hubId: string) {
+    if (reservedHubs.includes(hubId)) return beginReturn.current(hubId);
     try {
       socket.emit("hub:join", { hubId, guestToken: await guestToken(), returnToken: readHubReturnToken(hubId) ?? undefined });
     } catch { setSessionNotice("Impossible de préparer ta session invité. Réessaie."); }
@@ -1280,8 +1397,9 @@ function App() {
 
   function canJoinHub(hub: HubListing) {
     if (hub.gameId === "card7" && hub.status === "finished") return false;
-    if (reservedHub === hub.id) {
-      return networkReady && !pendingAdmission && !!homeIdentity;
+    if (returningHub) return false;
+    if (reservedHubs.includes(hub.id)) {
+      return networkReady && !!homeIdentity;
     }
     const canReplaceBot = "hasBot" in hub && hub.hasBot && (
       (hub.status === "full" && !!readHubReturnToken(hub.id)) ||
@@ -1315,8 +1433,10 @@ function App() {
         navigate(tournamentPath);
       }} />;
     }
-    if (path === "/" && offlineTable) return deferScreen(<OfflineHub initial={offlineTable} online={networkReady}
+    if (path === "/" && offlineTable) return deferScreen(<OfflineHub initial={offlineTable} online={networkReady && !onlineChoice}
       onClose={snapshot => {
+        setOnlineChoice(undefined);
+        if (sessionRef.current && !hubRef.current) storeSession(null);
         setDutchSnapshot(snapshot);
         exitArchive.current = undefined;
         finishVisit(offlineTable.hub.id, offlineTable.owner.id, offlineScene !== "menu");
@@ -1520,6 +1640,8 @@ function App() {
               {offlineAvailable || offlineMode ? <section className="home-panel home-offline" data-local-mode={offlineMode || undefined} aria-label="Création du hub hors ligne">
                 {offlineAvailable && <p role="status">{onlineSignal ? "Serveur indisponible" : "Hors ligne"}</p>}
                 <button className="primary-button" type="button" onClick={() => {
+                    requestedReturn.current = undefined;
+                    setReturningHub(undefined);
                     const table = makeOfflineTable(account ? { ...account, accountId: account.id } : offlineIdentity());
                     if (card7) Object.assign(table.hub, { gameId: "card7", endThreshold: 200, seconds: 30, isUnranked: true });
                     setOfflineTable({ ...table, localOnly: card7 || offlineMode });
@@ -1545,7 +1667,7 @@ function App() {
                           {homeIdentity.name}
                         </Link> : homeIdentity.name}{!card7 && <TournamentMedal accountId={account?.id} />}</span>
                       </strong> : <span role="status">Identité invité en préparation…</span>}
-                    <button className="primary-button" type="submit" disabled={!accountSession || !!pendingAdmission || offlineModePending}>
+                    <button className="primary-button" type="submit" disabled={!accountSession || !!pendingAdmission || offlineModePending || !!returningHub}>
                       <Plus size={19} aria-hidden="true" /> Créer un Hub
                     </button>
                   </div>
@@ -1579,7 +1701,7 @@ function App() {
                             ? <button type="button" className="join-button"
                                 onClick={() => socket.emit("hub:cancel-admission", { hubId: hub.id })}>Annuler</button>
                             : <button type="button" className="join-button" disabled={offlineModePending || !canJoinHub(hub)}
-                                onClick={() => joinHub(hub.id)}>{reservedHub === hub.id ? "Reprendre" : "Rejoindre"}</button>}
+                                onClick={() => joinHub(hub.id)}>{returningHub === hub.id ? "Reprise…" : reservedHubs.includes(hub.id) ? "Reprendre" : "Rejoindre"}</button>}
                         </div>
                       </div>
                     ))}
@@ -1660,6 +1782,13 @@ function App() {
           const leave = async () => { changeAccount(await leaveAccount()); navigate("/"); };
           if (!avatarGuard.current?.(() => void leave().catch(() => {}))) await leave();
         } : undefined} />
+      <dialog ref={returnDialog} className="hub-management game-settings" aria-labelledby="online-return-title"
+        onCancel={event => { if (returningHub) event.preventDefault(); }}>
+        <InterruptConfirmation titleId="online-return-title" heading="Reprendre en ligne ?"
+          description="Ta partie hors ligne restera sauvegardée. Annule pour continuer à jouer hors ligne."
+          confirmLabel="Reprendre" pending={!!returningHub} error={onlineChoice ? sessionNotice ?? undefined : undefined}
+          onCancel={() => returnDialog.current?.close()} onConfirm={() => { if (onlineChoice) beginReturn.current(onlineChoice); }} />
+      </dialog>
       <dialog ref={leaveTableDialog} className="hub-management game-settings" aria-labelledby="leave-table-title"
         onCancel={(event) => { if (leavingTable) event.preventDefault(); }}
         onClose={() => { leaveTableAction.current = null; }}>

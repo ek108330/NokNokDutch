@@ -112,6 +112,7 @@ export type JoinHubRequest = {
   hubId: string;
   guestToken?: string;
   returnToken?: string;
+  resumeOnly?: boolean;
 };
 
 export type HostBackup = { hubId: string; gameNumber: number; hostVersion: number; keyId: string;

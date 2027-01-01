@@ -77,7 +77,7 @@ test("la déconnexion de l’hôte transmet les cartes et le chronomètre au jou
     expect(Date.now() - started).toBeGreaterThan(28_000);
     const management = await openManagement(guest);
     await expect(management.getByText("Déconnecté")).toBeVisible();
-    await expect(management.getByRole("button", { name: `Retirer ${guestName("AlicePause")}` })).toHaveCount(0);
+    await expect(management.getByRole("button", { name: `Retirer ${guestName("AlicePause")}` })).toBeVisible();
     await guest.screenshot({ path: testInfo.outputPath("03-nouvel-hote-portrait.png") });
     await management.getByRole("button", { name: "Fermer" }).click();
     const resumed = await secondsLeft(guest);
