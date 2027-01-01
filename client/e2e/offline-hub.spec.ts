@@ -113,6 +113,10 @@ test("un arrivant observe la manche et rejoint la suivante sans changer de Hub",
     await host.getByRole("button", { name: "Annoncer Dutch en fin de tour" }).click();
     await discardDrawn(host);
     const next = host.getByRole("button", { name: "Manche suivante" });
+    // Selon le tour du bot, la carte défaussée peut demander une décision avant la fin de manche.
+    const skipPower = host.getByRole("button", { name: "Passer le pouvoir" });
+    await expect(skipPower.or(next).first()).toBeVisible({ timeout: 35_000 });
+    if (await skipPower.isVisible()) await skipPower.click();
     await expect(next).toBeEnabled({ timeout: 35_000 });
     await next.click();
     await expect(guest.getByRole("region", { name: "Mémorisation" })).toBeVisible({ timeout: 20_000 });
