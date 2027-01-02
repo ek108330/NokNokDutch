@@ -67,12 +67,13 @@ let tournamentService;
 const homeRoundTotals = createReadCache({ maxEntries: 2, ttlMs: 30_000 });
 let card7Store;
 let presidentStore;
-const { allowed: presidentAllowed, presidentTables } = require("./president");
-const mayPlayPresident = socket => !!accountIdentity(socket) && presidentAllowed(socket.data.session.account);
+const { presidentTables } = require("./president");
+const ownsSeat = (socket, player) => player.accountId ? accountIdentity(socket)?.id === player.accountId : !accountIdentity(socket);
 const president = presidentTables(getHub, broadcastHubs, (player, cards) => {
   const peer = io.sockets.sockets.get(player.socketId);
-  if (peer && mayPlayPresident(peer) && accountIdentity(peer).id === player.accountId) peer.emit("president:hand", cards);
-}, (hub, game) => presidentStore.record(hub, game));
+  if (peer && ownsSeat(peer, player) && findPlayerHub(peer.id)?.player === player) peer.emit("president:hand", cards);
+}, (hub, game) => presidentStore?.record(hub, game) ?? Promise.resolve(),
+  hub => withHubSeats(hub, () => replaceWaitingBots(hub)).then(broadcastHubs).catch(error => console.error("Placement Président", error.name)));
 const ratingFor = (id, gameId) => gameId === "president" ? undefined : (gameId === "card7" ? card7Store : matchStore)?.getRating(id);
 const card7 = require("./card7").card7Tables(getHub, broadcastHubs, data => card7Store.record(data),
   hub => withHubSeats(hub, () => replaceWaitingBots(hub)).then(broadcastHubs).catch(error => console.error("Placement Card7", error.name)));
@@ -233,7 +234,6 @@ function broadcastHubs() {
     const members = connections.map(({ socketId }) => socketId);
     if (!members.length) continue;
     const list = listings.map((item) => item.id === view.id ? { ...view, joinRequests: queues.get(view.id) } : item);
-    if (view.gameId === "president") list.push(view);
     recipients.push(...members);
     io.to(members).emit("hubs:update", list, now);
   }
@@ -1110,8 +1110,6 @@ io.on("connection", (socket) => {
     const { hub } = current;
     try {
       const changed = await withHubSeats(hub, async () => {
-        if (request?.gameId === "president" && (!mayPlayPresident(socket) ||
-            current.player.accountId !== accountIdentity(socket).id || hub.players.some(p => !p.isBot && p !== current.player))) return false;
         if (hub.president?.saving || hub.president?.saveError || hub.card7?.saving || !canChangeGame(current, request, gameModules) || findPlayerHub(socket.id)?.hub !== hub) return false;
         closing.add(hub.id);
         try {
@@ -1150,7 +1148,6 @@ io.on("connection", (socket) => {
 
   onEvent("hub:create", (data) => {
     if (socket.data.offlineMode || !checkClientBuild(socket)) return;
-    if (data?.gameId === "president" && !mayPlayPresident(socket)) return socket.emit("hub:error", "Jeu indisponible.");
     void admit(socket, data, async (identity) => {
       if (tournamentService?.isAllowed(identity) && await tournamentService.store.hasActive(identity.id)) {
         return socket.emit("hub:error", "Termine ta manche de tournoi avant de créer un Hub.");
@@ -1158,7 +1155,7 @@ io.on("connection", (socket) => {
       const rating = identity.id ? await ratingFor(identity.id, data?.gameId) : undefined;
       if (!socket.connected || socket.data.offlineMode) return;
       const membership = createHub(socket.id, identity.pseudo, identity.id, !!matchStore, identity.avatarStyle,
-        rating, { ...identity, gameId: data?.gameId, presidentAccess: mayPlayPresident(socket) });
+        rating, { ...identity, gameId: data?.gameId });
       if (!membership) return socket.emit("hub:error", "Tu appartiens déjà à un Hub.");
       privateRequests.delete(socket.id);
       socket.emit("hub:created", membership, Date.now());
@@ -1246,7 +1243,6 @@ io.on("connection", (socket) => {
       refuse("Informations invalides.");
       return;
     }
-    if (getHub(hubId)?.gameId === "president" && !mayPlayPresident(socket)) return refuse("Hub indisponible.");
     const order = ++admissionOrder;
     try { await admit(socket, data, async (identity) => {
       // Une place existante suit les mêmes règles que hub:resume, même après une mise à jour.
@@ -1551,7 +1547,6 @@ io.on("connection", (socket) => {
     const table = getHub(request?.hubId);
     if (!table || closing.has(table.id)) return refuse("Cette table est fermée ou n’existe plus.");
     const accountId = accountIdentity(socket)?.id;
-    if (table.gameId === "president" && !mayPlayPresident(socket)) return refuse("Hub indisponible.");
     const seat = table.players.find(p => !p.isBot && p.token === request?.token);
     if (!seat) return refuse("Cette place n’est plus réservée dans ce Hub.");
     if (seat.accountId && seat.accountId !== accountId) return refuse("Reconnecte-toi au compte utilisé pour cette partie.");
@@ -1807,12 +1802,12 @@ io.on("connection", (socket) => {
 
   onEvent("president:sync", () => {
     const current = findPlayerHub(socket.id);
-    if (current && mayPlayPresident(socket)) president.hand(current.hub, current.player);
+    if (current && ownsSeat(socket, current.player)) president.hand(current.hub, current.player);
   });
 
   onEvent("president:play", request => {
     const current = findPlayerHub(socket.id);
-    if (current && mayPlayPresident(socket) && !closing.has(current.hub.id)) president.action(current, request);
+    if (current && ownsSeat(socket, current.player) && !closing.has(current.hub.id)) president.action(current, request);
   });
 
   onEvent("card7:play", request => {
@@ -1826,7 +1821,6 @@ io.on("connection", (socket) => {
       const { hub, player } = current;
       if (!player.isHost || hub.gameStarted || hub.seatingFriends || hub.id !== request?.hubId ||
           hub.gameNumber !== request.gameNumber || hub.players.length < 2 || closing.has(hub.id)) return;
-      if (hub.gameId === "president" && !mayPlayPresident(socket)) return;
       const engine = hub.gameId === "president" ? president : card7;
       countdown(hub, getHub, broadcastHubs, () => engine.begin(hub));
       return;
@@ -2011,7 +2005,7 @@ async function start() {
     app.get("/api/president/profile", async (request, response) => {
       response.set("Cache-Control", "no-store");
       const session = await readAccount(request.headers);
-      if (!presidentAllowed(session?.account)) return response.status(403).json({ error: "Jeu indisponible." });
+      if (!session?.account) return response.status(403).json({ error: "Jeu indisponible." });
       const since = Number(request.query.since ?? 0);
       if (!Number.isSafeInteger(since) || since < 0) return response.sendStatus(400);
       response.json(await presidentStore.profile(session.account.id, since));

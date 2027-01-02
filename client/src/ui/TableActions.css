@@ -102,7 +102,7 @@
 }
 .result-tools .c7-champions svg { flex: none; }
 .c7-screen[data-spectating] .c7-table { grid-row: 2; }
-.c7-piles .c7-reminder {
+.c7-piles .c7-reminder, .pr-field .c7-reminder {
   position: absolute;
   pointer-events: none;
   user-select: none;

@@ -15,7 +15,7 @@ function preview(hub, view) {
   if (hub.isPrivate) return null;
   return {
     gameId: view.gameId, id: view.id, name: view.name, creatorAvatar: view.creatorAvatar, status: view.status, isUnranked: view.isUnranked,
-    seconds: view.seconds, maxPlayers: view.maxPlayers, endThreshold: view.endThreshold, variants: view.variants, botDifficulty: view.botDifficulty,
+    presidentOptions: view.presidentOptions, seconds: view.seconds, maxPlayers: view.maxPlayers, endThreshold: view.endThreshold, variants: view.variants, botDifficulty: view.botDifficulty,
     players: view.players.filter(({ waitingForBot }) => !waitingForBot)
       .map(({ id, pseudo, isHost, isBot, namedInHub }) => ({ id, pseudo, isHost, isBot, namedInHub })),
   };
@@ -64,7 +64,7 @@ function createHubSync(io) {
     for (const hub of listHubs()) {
       const previous = published.get(hub.id);
       const view = getPublicHub(hub);
-      const summary = hub.gameId === "president" ? null : listing(hub, view.status);
+      const summary = listing(hub, view.status);
       const summaryKey = JSON.stringify(summary);
       const viewKey = JSON.stringify(view);
       const ids = new Set(hub.players.map(({ socketId }) => socketId).filter(Boolean));

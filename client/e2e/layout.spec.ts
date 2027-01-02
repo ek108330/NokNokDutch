@@ -201,7 +201,7 @@ test("le fond de l’accueil passe derrière les barres Android et les boutons r
   });
   const home = page.locator(".home-page");
   const viewport = page.locator('meta[name="viewport"]');
-  await expect.poll(() => modes.jsonValue()).toEqual(["home"]);
+  await expect.poll(() => modes.jsonValue()).toEqual(["theme:dutch", "home"]);
   await expect(viewport).toHaveAttribute("content", /viewport-fit=cover/);
   await expect(home).toHaveCSS("padding-top", "28px");
   await expect(home).toHaveCSS("padding-bottom", "24px");
@@ -213,8 +213,20 @@ test("le fond de l’accueil passe derrière les barres Android et les boutons r
   await page.screenshot({ path: testInfo.outputPath("accueil-sous-barres.png") });
 
   await page.getByRole("button", { name: "Créer un Hub" }).click();
-  await expect.poll(() => modes.jsonValue()).toEqual(["home", "screen"]);
+  await expect.poll(() => modes.jsonValue()).toEqual(["theme:dutch", "home", "theme:dutch", "screen"]);
   await expect(viewport).not.toHaveAttribute("content", /viewport-fit=cover/);
   await expect(home).toHaveCSS("padding-top", "0px");
   await expect(home).toHaveCSS("padding-bottom", "0px");
+
+  for (const id of ["card7", "president"]) {
+    await openSettings(page);
+    await page.getByRole("button", { name:"Changer de jeu" }).click();
+    await page.locator('button[data-game="' + id + '"]').click();
+    await expect.poll(async () => (await modes.jsonValue()).slice(-2)).toEqual(["theme:" + id, "screen"]);
+    await expect(home).toHaveAttribute("data-game", id);
+  }
+  await page.getByRole("button", {name:"Ajouter un bot"}).click();
+  await page.getByRole("button", {name:"Lancer la partie"}).click();
+  await expect(page.locator(".pr-fan button")).toHaveCount(26, {timeout:10000});
+  expect((await modes.jsonValue()).slice(-2)).toEqual(["theme:president", "screen"]);
 });

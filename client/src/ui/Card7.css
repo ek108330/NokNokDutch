@@ -15,7 +15,7 @@ body:has([data-cardz-game="card7"]) :is(.hub-management, .archive-screen, .home-
   border-color: var(--tile-border);
 }
 body:has([data-cardz-game="card7"]) .archive-screen { background: #071d34; }
-body:has([data-cardz-game="card7"]) .home-friends-list [data-online="true"] { background: #164363; color: var(--tile-ink); }
+[data-cardz-game="card7"] .game-screen:has(.first-game-countdown) { background: #04152b; }
 body:has([data-cardz-game="card7"]) .hub-management button:not(.home-theme-options button) { border-color: var(--tile-border); }
 body:has([data-cardz-game="card7"]) .settings-audio { background: #071d34; }
 .home-page[data-game="card7"] .home-create .account-links a { color: #123b61; }

@@ -2,6 +2,10 @@ const catalog = require("../shared/games.json");
 const { DEFAULT_BOT_DIFFICULTY } = require("../shared/botDifficulty.ts");
 
 const modules = {
+  president: {
+    defaults: () => ({ ...modules.dutch.defaults(), endThreshold: null, seconds: 30,
+      presidentOptions: { exchanges: true, jokers: false, doubleDeck: false } }),
+  },
   card7: {
     defaults: () => ({ ...modules.dutch.defaults(), endThreshold: 200, seconds: 30 }),
   },
@@ -18,12 +22,6 @@ const gameModules = new Map(catalog.map(({ id }) => {
   if (!Object.hasOwn(modules, id)) throw new Error("Module indisponible : " + id);
   return [id, modules[id]];
 }));
-
-// Private pilot, deliberately absent from the public catalogue.
-gameModules.set("president", {
-  defaults: () => ({ ...modules.dutch.defaults(), endThreshold: null, seconds: 30, isPrivate: true,
-    presidentOptions: { exchanges: true, jokers: false, doubleDeck: false } }),
-});
 
 function canChangeGame({ hub, player }, request, registry) {
   if (!player.isHost || !player.connected || hub.tournamentId || hub.hostPause || hub.countdownAt || hub.restartAt ||

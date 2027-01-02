@@ -163,6 +163,16 @@ public final class MainActivity extends Activity {
             public void onMessage(WebMessagePort port, WebMessage message) {
                 if (port != homeLayout) return;
                 String mode = message.getData();
+                if (mode != null && mode.startsWith("theme:")) {
+                    int color = switch (mode) {
+                        case "theme:president" -> 0xFF310918;
+                        case "theme:card7" -> 0xFF04152B;
+                        default -> getColor(R.color.table_green);
+                    };
+                    screen.setBackgroundColor(color);
+                    view.setBackgroundColor(color);
+                    return;
+                }
                 if (!"home".equals(mode) && !"screen".equals(mode)) return;
                 homeBehindBars = "home".equals(mode);
                 updateScreenPadding();

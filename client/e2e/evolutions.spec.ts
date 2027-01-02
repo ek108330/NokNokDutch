@@ -157,7 +157,7 @@ test("un nouveau compte affiche H-24 et aucun rang dans le classement", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await register(page, "JoueurProtege", testInfo.outputPath("inscription-mobile.png"));
   await page.getByRole("button", { name: "Jeux", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Président" })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Président" })).toBeVisible();
   await page.getByRole("button", { name: "Fermer les jeux" }).click();
   await page.getByRole("button", { name: "Classement", exact: true }).click();
   const table = page.getByRole("table", { name: "Classement des joueurs" });

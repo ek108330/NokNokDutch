@@ -89,7 +89,7 @@ export type HubListing = PrivateHubListing | (HubListingBase & Pick<Hub, "maxPla
   isPrivate?: undefined; playerCount: number; hostAccountId?: string; hasBot: boolean;
 });
 export type LegacyHubListing = Hub | (PrivateHubListing & { players: [] });
-export type HubPreview = HubListingBase & Pick<Hub, "seconds" | "maxPlayers" | "endThreshold" | "variants" | "botDifficulty"> & {
+export type HubPreview = HubListingBase & Pick<Hub, "presidentOptions" | "seconds" | "maxPlayers" | "endThreshold" | "variants" | "botDifficulty"> & {
   players: Pick<HubPlayer, "id" | "pseudo" | "isHost" | "isBot" | "namedInHub">[];
 };
 export type HubDirectorySnapshot = { version: number; hubs: HubListing[] };

@@ -25,22 +25,29 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 .home-page[data-game="president"] :is(.home-panel,.lobby-players li,.hub-item,.chat-log) {
   background: linear-gradient(135deg,#fffcf5,#fbefdf); color: #360719; border-color: #dbb26c;
 }
-.home-page[data-game="president"] :is(.home-identity,.lobby-heading h1,.lobby-player-name,.hub-info,.lobby-heading .pr-private,.home-create .account-links a,.empty-hubs) { color:#731433; }
+.home-page[data-game="president"] :is(.home-identity,.lobby-heading h1,.lobby-player-name,.hub-info,.home-create .account-links a,.empty-hubs) { color:#731433; }
 .home-page[data-game="president"] :is(.home-stats button,.settings-trigger,.lobby-actions button,.join-button) {
   background: #520d23; border-color: #ba8e46; color: #ffe2a6;
 }
-.home-page[data-game="president"] :is(.primary-button,.lobby-actions .start-game-button), .pr-options button[aria-pressed=true], .pr-control button.pr-gold {
+.home-page[data-game="president"] :is(.primary-button,.lobby-actions .start-game-button), .pr-control button.pr-gold {
   background: var(--pr-metal); color: #3f0b20; border: 1px solid #c3913f; font-weight: bold;
 }
-.pr-options { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)) 1.4fr; gap:4px; width:100%; }
-.pr-options button,.pr-results footer button,.pr-link {
-  min-height:40px; font-size:clamp(11px,3vw,14px); border:1px solid #c49854; color:#fff1d2;
+[data-cardz-game="president"] .game-screen:has(.first-game-countdown) { background:var(--pr-felt); }
+[data-cardz-game="president"] :is(.variant-grid button:not([data-bot-difficulty]),.lobby-ranking-mode) {
+  background:#540e27; color:#ffe4af; border-color:#ad7539;
+}
+[data-cardz-game="president"] :is(.variant-grid button[aria-pressed=true],.variant-grid button[aria-expanded=true],.lobby-ranking-mode[aria-pressed=false]) {
+  background:var(--pr-metal); color:#3f0b20; border-color:#c3913f;
+}
+.lobby-choice-row .pr-options { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.pr-results .pr-options { grid-template-columns:repeat(3,minmax(0,1fr)) 1.4fr; }
+.pr-results footer button,.pr-link {
+  min-height:32px; font-size:clamp(11px,3vw,14px); border:1px solid #c49854; color:#fff1d2;
   background:#530e25; border-radius:8px; padding:3px; cursor:pointer;
 }
 .home-page[data-game="president"] .lobby-actions > button:first-child:not(.start-game-button) {
   background:#540e27; color:#ffe4af; border-color:#ad7539;
 }
-.pr-private { font-weight:700; font-size:13px; }
 .game-screen.pr-game,.pr-results {
   --pr-width: min(100%,850px);
   --table-toolbar-height: 39px;
@@ -61,6 +68,7 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 .pr-game .table-options { width:var(--pr-width); grid-template-columns:1fr auto auto; }
 .pr-game .table-options :is(button,.active-variants span) { color:#ffe695; background:#4d0c23; border-color:#ab7544; }
 .pr-field { min-height:0; position:relative; isolation:isolate; }
+.pr-table .pr-field .c7-reminder { top:calc(50% + var(--ch) + 1em); --metal:linear-gradient(#a22a4d,#580c29); --ink:#fff5da; }
 .pr-field::before { content:""; position:absolute; inset:6% 10%; border:4px double #ebc27130; border-radius:50%; pointer-events:none; }
 .pr-seat {
   display:flex; flex-direction:column; align-items:center; gap:2px; position:absolute; width:31%;
@@ -71,6 +79,9 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 .pr-seat strong > :first-child { width:1.8em; height:1.8em; flex-shrink:0; }
 .pr-seat small { font-size:.88em; color:#ffe39c; font-weight:600; }
 .pr-seat[data-active=true] strong { border-radius:15px; background:#ffdf8d; box-shadow:0 0 12px #f4c66490; color:#470c20; padding-right:6px; }
+.pr-info { display:flex; align-items:center; justify-content:center; min-height:19px; gap:2px; }
+.pr-time { display:flex; align-items:center; gap:2px; padding:2px 5px; background:#38081c; border-radius:20px; color:#ffdc77; font:bold 12px/1.2 var(--sans); white-space:nowrap; }
+.pr-self[data-active=true] strong { border-radius:15px; padding-inline:7px; color:#470c20; background:#ffdf8d; }
 .pr-seat[data-passed=true] { filter: grayscale(.95); opacity:.72; }
 .pr-seat em { position:absolute; bottom:15px; color:white; background:#471429; padding:2px 6px; border-radius:5px; font-style:normal; }
 .pr-seat[data-position="0"] { left:34.5%; top:1%; }
@@ -123,11 +134,13 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 }
 .pr-control select { bottom:100%; left:50%; translate:-50% 0; padding:8px; }
 .pr-hint { grid-column:1/-1; font-weight:600; font-size:clamp(12px,1.7dvh,15px); }
-.pr-self { grid-column:2; display:grid; justify-items:center; gap:2px; min-width:0; }
-.pr-self strong { font:bold 15px Georgia,serif; overflow-wrap:anywhere; }
-.pr-self span { display:flex; align-items:center; gap:3px; padding:2px 7px; background:#38081c; border-radius:20px; color:#ffdc77; font-weight:bold; }
-.pr-control button { border:1px solid #dfb55f; border-radius:11px; height:clamp(42px,6.5dvh,55px); background:#4d0c23;
-  font:bold clamp(14px,4vw,18px) Georgia,serif; color:#fff1da; cursor:pointer; padding:0; }
+.pr-self { grid-column:2; display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:2px; min-width:0; }
+.pr-self strong { font:bold 15px Georgia,serif; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pr-hint > span { display:inline-block; padding:4px 10px; border:1px solid #efc06e; border-radius:9px; color:#ffefc9; background:#460c24; line-height:1.3; }
+.pr-table[data-rows="1"] .pr-control { margin-bottom:0; padding-bottom:0; }
+.pr-table[data-rows="1"] .pr-hand { padding-bottom:10px; }
+.pr-control button { border:1px solid #dfb55f; border-radius:11px; height:clamp(40px,5.9dvh,50px); background:#4d0c23;
+  font:bold clamp(14px,3.8vw,17px) Georgia,serif; color:#fff1da; cursor:pointer; padding:0; }
 .pr-control button:disabled,.pr-results button:disabled { opacity:.58; }
 .pr-control button small { display:block; font:13px "Segoe UI",sans-serif; }
 .pr-hand { min-width:0; padding:22px 4px 18px; }
@@ -143,22 +156,32 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 .pr-fan button[data-raised=true] { translate:0 -9px; }
 .pr-fan button[aria-pressed=true] { translate:0 -20px; }
 .pr-fan button[aria-pressed=true] .pr-face { background:linear-gradient(#fff6c1,#ffd783); outline:2px solid #f5b741; }
-.pr-fan button[data-new=true] .pr-face { outline:2px solid #79ecb1; }
+.pr-fan button[data-new=true][aria-pressed=false] .pr-face { background:linear-gradient(#ffe69b,#ffda76); }
 .pr-hand:is([data-rows="3"],[data-rows="4"]) .pr-fan+.pr-fan { margin-top:calc(var(--ch)*-.4); }
-.pr-fly { position:absolute; left:65%; bottom:-14px; animation:pr-give 1.4s both; }
-@keyframes pr-give { from { opacity:0; translate:0 70px; rotate:-35deg; } 30% { opacity:1; } to { translate:0; rotate:10deg; } }
-@media (prefers-reduced-motion:reduce) { .pr-fly { animation:none; } }
+.pr-exchange > div { position:absolute; top:0; left:0; transform:translateX(-150%); }
+.pr-exchange .pr-backs span { width:clamp(26px,4.7dvh,40px); }
+.pr-seat[data-active=true] .pr-backs, .pr-self[data-active=true] .pr-backs, .pr-control:has(.pr-self[data-active=true]) + .pr-hand .pr-fan {
+  filter:drop-shadow(0 0 5px #ffe58ebf);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pr-seat[data-active=true] .pr-backs, .pr-self[data-active=true] .pr-backs, .pr-control:has(.pr-self[data-active=true]) + .pr-hand .pr-fan {
+    animation:pr-turn 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes pr-turn { from { filter:drop-shadow(0 0 3px #ffd370a6); } to { filter:drop-shadow(0 0 9px #ffe998); } }
 .pr-results { grid-template-rows:minmax(0,1fr); }
 .pr-results article { width:min(100%,680px); background:#fff8ee; border:2px solid #cb9550; color:#481127; border-radius:15px;
-  display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; gap:6px; padding:10px; box-sizing:border-box; }
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; gap:4px; padding:7px; box-sizing:border-box; }
 .pr-results header,.pr-results footer,.pr-metric { display:flex; gap:6px; align-items:center; justify-content:space-between; }
 .pr-results h1,.pr-results h2,.pr-paper h2,.pr-progress h1 { font:bold 18px Georgia,serif; color:#871735; margin:4px 0; }
-.pr-results h1 { font-size:22px; margin-right:auto; }
+.pr-results h1 { font-size:clamp(18px,5.7vw,22px); margin-right:auto; }
 .pr-results :is(.settings-trigger,.result-manage-table) { color:#861735; border:1px solid #dfb585; background:#fff; }
-.pr-results h2 { font-size:16px; }
-.pr-results .result-manage-table { min-height:40px; border-radius:8px; }
-.pr-results .pr-medal { text-align:left; background:#761536; color:#fff1b7; border-radius:9px; padding:7px; margin-bottom:5px; font-size:13px; }
-.pr-results .pr-medal summary { cursor:pointer; font-weight:700; }
+.pr-results h2 { font-size:15px; margin:4px 0 1px; }
+.pr-results .result-manage-table { min-height:32px; border-radius:8px; }
+.pr-progress .pr-medal { text-align:left; background:#5a0e29; color:#fff1b7; border:1px solid #d6a957; border-radius:10px; padding:9px; font-size:13px; }
+.pr-progress .pr-medal h2 { font: bold 16px Georgia,serif; margin:0 0 6px; color:#ffe7b0; }
+.pr-position { display:grid; grid-template-columns:1fr 40px 55px; text-align:right; }
+.pr-progress .pr-home { display:block; margin:10px auto; padding:7px 20px; border:1px solid #efc06e; border-radius:9px; background:var(--pr-metal); color:#470c20; font-weight:700; cursor:pointer; }
 .pr-medal p { margin:5px; }
 .pr-results .pr-chat .chat-composer input { border:1px solid #d5aa80; border-radius:8px; padding:5px; }
 .pr-results .pr-chat .chat-composer input::placeholder { color:#79304d; }
@@ -166,14 +189,11 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 .pr-results .pr-lines li:first-child { background:#ffe9b3; }
 .pr-self { position:relative; }
 .pr-self .pr-reaction { position:absolute; bottom:100%; font-size:30px; z-index:2; }
-.pr-flight-in { animation:pr-give 1.3s both; position:absolute; top:-20px; }
-.pr-control .pr-self .pr-flight-in span { padding:0; border-radius:4px; }
-.pr-results .pr-scroll .pr-link { margin:8px 0; min-height:35px; padding:4px; }
-@media(prefers-reduced-motion:reduce) { .pr-flight-in { animation:none; } }
+.pr-results .pr-scroll .pr-link { margin:4px 0; min-height:30px; padding:3px; }
 .pr-scroll { overflow-y:auto; min-width:0; }
 .pr-chat { height:clamp(90px,13dvh,150px); display:grid; grid-template-rows:minmax(0,1fr); margin-bottom:6px; }
 .pr-chat :is(.chat-log,.chat-composer input) { color:#480b20; background:white; }
-.pr-results small { display:block; margin-block:5px; }
+.pr-results small { display:block; margin-block:2px; }
 .pr-lines { list-style:none; padding:0; margin:0; }
 .pr-lines li { display:grid; grid-template-columns:16px minmax(0,1fr) minmax(127px,1.4fr) 25px; align-items:center; gap:4px; }
 .pr-lines li,.pr-results table tr,.pr-metric { min-height:27px; border-bottom:1px solid #e8caae; font-size:13px; }
@@ -185,11 +205,15 @@ body:has([data-cardz-game="president"]) :is(.hub-management,.settings-audio,.arc
 .pr-role > span { display:flex; width:33px; justify-content:center; }
 .pr-role svg { width:17px; height:17px; flex:none; }
 .pr-results table { width:100%; border-collapse:collapse; text-align:right; }
-.pr-results td,.pr-results th { height:25px; }
+.pr-results .pr-lines li, .pr-results table tr { min-height:20px; }
+.pr-results td,.pr-results th { height:20px; padding-block:0; }
+.pr-results :where(.pr-options) button { min-height:27px; padding:2px; }
+.pr-progress .pr-link { min-height:40px; }
 .pr-results th { font-size:11px; }
-.pr-results :is(td,th):nth-child(2) { text-align:left; max-width:26vw; }
+.pr-results :is(td,th):first-child { text-align:center; width:12%; }
+.pr-results :is(td,th):nth-child(2) { text-align:left; max-width:26vw; padding-left:5px; }
 .pr-results footer button { flex:1; background:transparent; color:#670e24; font-weight:bold; font-size:14px; }
-.pr-results footer button+button { flex:2; background:#701531; color:white; font:bold 17px Georgia,serif; }
+.pr-results footer button+button { flex:2; background:#701531; color:white; font:bold 15px Georgia,serif; }
 .pr-progress.archive-screen { max-width:750px; height:100dvh; overflow:auto; padding-inline:11px; }
 .pr-progress h1 { color:#ffe7b0; font-size:23px; }
 .pr-paper,.pr-link { display:block; margin-block:10px; padding:11px; border-radius:13px; border:1px solid #daa458; }

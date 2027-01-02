@@ -3719,12 +3719,12 @@ button.dutch-icon { cursor: pointer; touch-action: manipulation; }
   .round-results .result-tools .settings-trigger { width: 32px; height: 32px; }
   .score-ranking :is(th, td) { padding-block: 1px; }
 
-  .round-results .result-variants button { min-height: 26px; }
+  .round-results .result-variants button, .pr-results .pr-options button { min-height: 26px; }
   .result-hands { gap: 4px; }
   .result-hand { padding-block: 3px; }
   .result-cards { margin-top: 3px; }
 
-  .round-results :is(.result-primary, .result-actions button) {
+  .round-results :is(.result-primary, .result-actions button), .pr-results footer button {
     min-height: 32px;
     padding: 4px 9px;
     font-size: 0.88rem;
@@ -3766,9 +3766,9 @@ button.dutch-icon { cursor: pointer; touch-action: manipulation; }
   }
 
   :is(.result-variants, .result-options) { margin-top: 4px; }
-  .round-results .result-variants button { min-height: 25px; }
+  .round-results .result-variants button, .pr-results .pr-options button { min-height: 25px; }
 
-  .round-results :is(.result-primary, .result-actions button) {
+  .round-results :is(.result-primary, .result-actions button), .pr-results footer button {
     min-height: 28px;
     padding: 4px 10px;
     font-size: 0.84rem;

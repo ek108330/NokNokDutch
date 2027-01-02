@@ -1,21 +1,21 @@
 import { ArrowLeft, Crown } from "lucide-react";
 import { botDifficultyLabel, DEFAULT_BOT_DIFFICULTY } from "../../../shared/botDifficulty";
 import type { Hub } from "../../../shared/hubTypes";
+import { presidentLabels } from "../../../shared/president";
 import { socket } from "../network/socket";
 
-const options = { jokers: "Jokers", exchanges: "Échanges", doubleDeck: "2 jeux" };
-export function PresidentOptions({ hub, disabled }: { hub: Hub; disabled: boolean }) {
+export function PresidentOptions({ hub, disabled, hidden }: { hub: Hub; disabled: boolean; hidden?: boolean }) {
   const values = hub.presidentOptions;
   if (!values) return null;
-  return <div className="pr-options">
-    {(Object.keys(options) as (keyof typeof options)[]).map(key =>
+  return <div className="variant-grid pr-options" role="group" aria-label="Variantes" hidden={hidden}>
+    {(Object.keys(presidentLabels) as (keyof typeof presidentLabels)[]).map(key =>
       <button key={key} type="button" disabled={disabled} aria-pressed={values[key]}
         onClick={() => socket.emit("hub:update-settings", { presidentOptions: { ...values, [key]: !values[key] } })}>
-        {values[key] && "✓ "}{options[key]}</button>)}
-    <button type="button" disabled={disabled} onClick={() => socket.emit("hub:round-option", { hubId: hub.id,
+        {presidentLabels[key]}</button>)}
+    {hub.gameStarted && <button type="button" disabled={disabled} onClick={() => socket.emit("hub:round-option", { hubId: hub.id,
       gameNumber: hub.gameNumber, roundNumber: hub.resultsRound, option: "botDifficulty" })}>
       {botDifficultyLabel(hub.nextOptions?.botDifficulty ?? hub.botDifficulty ?? DEFAULT_BOT_DIFFICULTY)}
-    </button>
+    </button>}
   </div>;
 }
 

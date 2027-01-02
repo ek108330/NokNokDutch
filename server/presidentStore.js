@@ -18,6 +18,13 @@ async function createPresidentStore(db) {
   }
   async function profile(id, since = 0) {
     const { rows } = await db.query("SELECT result, played_at, match_id, number, after_rn, rated FROM rounds WHERE account_id=$1 AND played_at >= $2 ORDER BY played_at DESC, number DESC", [id, since]);
+    const priorCounts = Array(15).fill(0);
+    if (since > 0) {
+      const prior = await db.query(`SELECT idx, sum(amount::int) AS total FROM rounds
+        CROSS JOIN LATERAL jsonb_array_elements_text(result::jsonb->'counts') WITH ORDINALITY AS item(amount, idx)
+        WHERE account_id=$1 AND played_at < $2 GROUP BY idx`, [id, since]);
+      for (const row of prior.rows) priorCounts[Number(row.idx) - 1] = Number(row.total);
+    }
     const sessions = new Map();
     const trend = [];
     const counts = Array(15).fill(0);
@@ -51,7 +58,7 @@ async function createPresidentStore(db) {
         rivals.set(key, item);
       });
     }
-    return { counts, points, bestScore, mostWins, mostSafe, lastCounts: rows[0]?.result.counts ?? [], series, plays, best, penalties, streak: rows[0]?.result.streak ?? 0,
+    return { counts, points, bestScore, mostWins, mostSafe, priorCounts, series, plays, best, penalties, streak: rows[0]?.result.streak ?? 0,
       games: sessions.size, victories: [...sessions.values()].filter(Boolean).length,
       rating: await rounds.getRating(id), trend: trend.slice(0,100).reverse(),
       rivals: [...rivals.values()].sort((a,b) => b.rounds - a.rounds), recent };

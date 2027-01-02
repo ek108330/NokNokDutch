@@ -6,19 +6,19 @@ import dutchLogo from "../assets/noknokdutch-logo-transparent.png";
 import presidentLogo from "../assets/president.svg";
 import card7 from "../assets/card7.png";
 
-const logos: Record<string, string> = { dutch: dutchLogo, card7 };
+const logos: Record<string, string> = { dutch: dutchLogo, card7, president: presidentLogo };
 export const games = catalog.map(game => ({ ...game, logo: logos[game.id] }));
-const pilot = [...games, { id: "president", name: "Président", logo: presidentLogo }];
-export const selectedGame = (id?: string | null) => pilot.find(game => game.id === id) ?? games[0];
+const offlineGames = games.filter(game => game.id !== "president");
+export const selectedGame = (id?: string | null) => games.find(game => game.id === id) ?? games[0];
 const storageKey = "cardz-game";
 
-export function useGameSelection(enabled: boolean, hubs: HubListing[], presidentAccess: boolean, changeHub?: (id: string) => void) {
+export function useGameSelection(enabled: boolean, hubs: HubListing[], online: boolean, changeHub?: (id: string) => void) {
   const [selection, setGame] = useState(() => {
     try { return selectedGame(localStorage.getItem(storageKey)); }
     catch { return games[0]; }
   });
-  const game = selection.id === "president" && !presidentAccess ? games[0] : selection;
-  const available = presidentAccess ? pilot : games;
+  const game = selection.id === "president" && !online ? games[0] : selection;
+  const available = online ? games : offlineGames;
   const selectGame = useCallback((id?: string) => setGame(selectedGame(id)), []);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const orderedHubs = [...hubs].sort((a, b) =>

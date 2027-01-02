@@ -87,7 +87,6 @@ function rememberBots(hub) {
 }
 
 function hasRoomForFriend(hub) {
-  if (hub.gameId === "president") return false;
   return hub.players.filter(({ isBot }) => !isBot).length < hub.maxPlayers;
 }
 
@@ -114,7 +113,6 @@ function toggleRoundOption(socketId, request) {
       hub.gameNumber !== request.gameNumber ||
       hub.countdownAt || hub.restartAt || hub.startingRound !== undefined || typeof request.option !== "string" || !Object.hasOwn(optionLabels, request.option)) return false;
   const { option } = request;
-  if (hub.gameId === "president" && option !== "botDifficulty") return false;
   const levels = hub.gameId === "president" ? botLevels.filter(level => level !== "standard") : botLevels;
   if (!hub.gameStarted) {
     if (option !== "botDifficulty" || request.roundNumber !== undefined) return false;
@@ -314,12 +312,13 @@ function getHubStatus(hub) {
 function getPublicHub(hub) {
   const view = { ...hub, players: getPublicPlayers(hub), status: getHubStatus(hub) };
   const aliases = profiles.get(hub);
-  if (!hub.isAnonymous || hub.card7?.phase !== "playing" || !aliases) return view;
+  const president = hub.president && hub.president.phase !== "results";
+  if (!hub.isAnonymous || (!president && hub.card7?.phase !== "playing") || !aliases) return view;
   const mask = ({ id, isHost, isBot, connected, connectionVersion, waitingForBot, visit }) => ({
     id, isHost, connected, connectionVersion, waitingForBot, visit, isBot,
     pseudo: aliases[id]?.pseudo ?? "Spectateur", avatarStyle: aliases[id]?.avatarStyle,
   });
-  const order = hub.card7.players.map(p => p.id);
+  const order = (president ? hub.president : hub.card7).players.map(p => p.id);
   view.players = view.players.map(mask).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   view.roundMembers = hub.roundMembers?.map(mask);
   delete view.reservedMembers;
@@ -327,7 +326,8 @@ function getPublicHub(hub) {
   view.hostPseudo = aliases[hub.hostId]?.pseudo ?? "Hôte";
   delete view.creatorAvatar;
   delete view.roundRating;
-  view.card7 = { ...hub.card7, reserved: undefined, players: hub.card7.players.map(p => ({ ...p, total: undefined })) };
+  if (president) view.president = { ...hub.president, history: [] };
+  else view.card7 = { ...hub.card7, reserved: undefined, players: hub.card7.players.map(p => ({ ...p, total: undefined })) };
   return view;
 }
 
@@ -339,7 +339,7 @@ function membership(hub, player) {
 }
 
 function getAllHubs() {
-  return [...hubs.values()].filter(hub => hub.gameId !== "president").map((hub) => hub.isPrivate ? {
+  return [...hubs.values()].map((hub) => hub.isPrivate ? {
     gameId: hub.gameId, id: hub.id, name: hub.name, creatorAvatar: hub.creatorAvatar, isPrivate: true, isFriendsOnly: hub.isFriendsOnly,
     gameStarted: hub.gameStarted, gameFinished: hub.gameFinished, isUnranked: hub.isUnranked,
     players: [], status: getHubStatus(hub),
@@ -463,7 +463,7 @@ function hubName(pseudo, current) {
 
 function createHub(socketId, pseudo, accountId, tracked = false, avatarStyle, rating, identity = {}) {
   const gameId = identity.gameId === undefined ? "dutch" : identity.gameId;
-  if (!gameModules.has(gameId) || (gameId === "president" && (!accountId || !identity.presidentAccess))) return null;
+  if (!gameModules.has(gameId)) return null;
   const local = identity.localHub;
   if (findPlayerHub(socketId) || local && hubs.has(local.id) || !accountId && guestNameInUse(pseudo)) return null;
   const host = newPlayer(socketId, pseudo, true, accountId, avatarStyle);
@@ -527,8 +527,7 @@ function joinHub(hubId, socketId, pseudo, accountId, avatarStyle, rating,
   if (existing) return existing.hub.id === hubId ? membership(existing.hub, existing.player) : null;
 
   const hub = hubs.get(hubId);
-  if (hub?.gameId === "president") return null;
-  if (hub?.gameId === "card7" && hub.gameFinished) return null;
+  if (["card7", "president"].includes(hub?.gameId) && hub.gameFinished) return null;
   const returning = hub && (returningPlayer(hub, { id: accountId, pseudo }, token) ??
     (!accountId && identity.guestId ? [...(departedPlayers.get(hub)?.values() ?? [])]
       .find(p => !p.accountId && p.guestId === identity.guestId) : undefined));
@@ -579,7 +578,13 @@ function updateHubSettings(socketId, settings) {
   if (!current?.player.isHost || current.hub.countdownAt) return null;
   const { hub } = current;
   if (hub.gameId === "president") {
-    if (hub.gameStarted && (!hub.resultsRound || hub.gameFinished) || !settings?.presidentOptions) return null;
+    if (!settings || hub.gameStarted && (!hub.resultsRound || hub.gameFinished)) return null;
+    if (!settings.presidentOptions) {
+      if (hub.gameStarted) return null;
+      applyHubOptions(hub, { isPrivate: settings.isPrivate, isFriendsOnly: settings.isFriendsOnly,
+        isAnonymous: settings.isAnonymous, isUnranked: settings.isUnranked });
+      return getPublicHub(hub);
+    }
     const { exchanges, jokers, doubleDeck } = settings.presidentOptions;
     if (![exchanges, jokers, doubleDeck].every(value => typeof value === "boolean")) return null;
     hub.presidentOptions = { exchanges, jokers, doubleDeck };
@@ -847,8 +852,6 @@ function changeHubGame(hub, gameId, defaults) {
   hub.gameNumber++;
   hub.clockVersion++;
   if (gameId === "president") {
-    delete hub.isFriendsOnly;
-    common.isUnranked = true;
     if (common.botDifficulty === "standard") common.botDifficulty = "expert";
   }
   Object.assign(hub, defaults, common, { gameId, gameStarted: false, gameFinished: false });

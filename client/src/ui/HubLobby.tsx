@@ -151,18 +151,18 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
         <h1 id="lobby-title">{hub.name}</h1>
         {(president || card7) && !settingsDisabled && <ManageTableButton lobby management={{ members: hub.players,
           botDifficulty: hub.botDifficulty, onRemove, onAddBot: hub.players.length < hub.maxPlayers ? onAddBot : undefined }} />}
-        {president ? <span className="pr-private">Privé</span> : <button type="button" className="lobby-ranking-mode" disabled={(card7 && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
-          title={card7 && hub.isUnranked ? "Entraînement sans effet sur le RN" : undefined}
+        <button type="button" className="lobby-ranking-mode" disabled={((card7 || president) && (offline || !hub.tracked)) || !isHost || !connected || hub.gameStarted}
+          title={(card7 || president) && hub.isUnranked ? "Entraînement sans effet sur le RN" : undefined}
           aria-pressed={!!hub.isUnranked} aria-label={hub.isUnranked ? "Mode de classement : Non classé" : "Mode de classement : Classé"}
           onClick={() => onUpdate(hub.variants, hub.endThreshold, { isUnranked: !hub.isUnranked })}>
           {hub.isUnranked ? "Non classé" : "Classé"}
-        </button>}
+        </button>
       </header>
       <fieldset className="hub-settings" aria-label="Paramètres de la partie">
-        {president ? <PresidentOptions hub={hub} disabled={settingsDisabled} /> : <>
-        <EndThresholdSetting thresholds={card7 ? goals : undefined} value={hub.endThreshold} disabled={settingsDisabled}
-          onChange={(endThreshold) => onUpdate(hub.variants, endThreshold)} />
+        {!president && <EndThresholdSetting thresholds={card7 ? goals : undefined} value={hub.endThreshold} disabled={settingsDisabled}
+          onChange={(endThreshold) => onUpdate(hub.variants, endThreshold)} />}
         <div className="variant-grid lobby-choice-row">
+          {president ? <PresidentOptions hub={hub} disabled={settingsDisabled} hidden={optionsOpen} /> :
           <div className="variant-grid" role="group" aria-label={card7 ? "Chronomètre" : "Variantes"} hidden={optionsOpen}>
             {card7 ? durations.map(seconds => <button key={seconds} type="button" aria-pressed={seconds === hub.seconds}
               disabled={settingsDisabled} onClick={() => onSeconds?.(seconds)}>{seconds} s</button>) : variantKeys.map((key) => (
@@ -171,7 +171,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
                 {VARIANT_LABELS[key]}
               </button>
             ))}
-          </div>
+          </div>}
           <HubOptionTiles card7={card7} id={optionsId} hidden={!optionsOpen} disabled={settingsDisabled}
             options={hub} hostHasAccount={hostHasAccount} label="Options du Hub"
             onToggle={(option) => {
@@ -181,7 +181,6 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
           <button type="button" className="result-options-toggle" aria-expanded={optionsOpen} aria-controls={optionsId}
             onClick={() => setOptionsOpen((open) => !open)}>Options</button>
         </div>
-        </>}
       </fieldset>
       <div className="lobby-body">
         <div className="lobby-roster">
@@ -220,7 +219,7 @@ export default function HubLobby({ hub, playerId, connected, awaitingPeers, usin
             })}
           </ul>
         </div>
-        {!president && !offline && hub.isPrivate && <AdmissionQueue requests={hub.joinRequests ?? []} connected={connected}
+        {!offline && hub.isPrivate && <AdmissionQueue requests={hub.joinRequests ?? []} connected={connected}
           onDecision={isHost ? onDecision : undefined} />}
         {!offline && <LobbyChat key={hub.id} hubId={hub.id} connected={connected} playerId={playerId} players={hub.players} />}
       </div>

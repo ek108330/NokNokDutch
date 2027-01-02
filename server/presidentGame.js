@@ -1,5 +1,5 @@
 const { randomInt } = require("node:crypto");
-const { closer, giftValue, joker, legal, moves, ordered, rank, roleAt, strength } = require("../shared/president.ts");
+const { transferStepMs, closer, giftValue, joker, legal, moves, ordered, rank, roleAt, strength } = require("../shared/president.ts");
 
 const BOT_TURN_MS = 1000;
 
@@ -50,7 +50,7 @@ function deal(game, players, options, difficulty, now = Date.now(), random = ran
   const dealer = last < 0 ? random(seats.length) : last;
   Object.assign(game, { seats, round: game.round + 1, phase: "play", reversed: false, skipped: false,
     dealer, turn: last < 0 ? (dealer + 1) % seats.length : last, pile: [], closed: undefined, finishers: [], penalties: [],
-    interactions: [], transfers: [], difficulty, revolution: options.doubleDeck ? 8 : 4, results: [] });
+    receivedUntil: undefined, interactions: [], transfers: [], difficulty, revolution: options.doubleDeck ? 8 : 4, results: [] });
   if (options.exchanges && roles.size >= 2) {
     for (const role of [0, 1]) {
       const high = seats.find(p => p.role === role);
@@ -71,11 +71,12 @@ const choices = g => moves(g.seats[g.turn].hand, g.pile.at(-1), g.reversed, g.sk
 
 function arm(g, now) {
   g.version++;
+  g.started = now;
   g.deadline = 0;
   if (g.phase === "exchange") {
     const ready = g.transfers.every(t => get(g, t.from).given);
     g.deadline = now + (ready ? 3000 : 30000);
-  } else if (g.phase === "transfer") g.deadline = now + 1500;
+  } else if (g.phase === "transfer") g.deadline = now + transferStepMs * g.transfers.length / 2;
   else if (g.phase === "play") {
     const p = g.seats[g.turn];
     const seconds = [30, 20, 10, 5][g.idle.get(p.id) ?? 0];
@@ -165,7 +166,6 @@ function play(g, p, move) {
   p.plays++;
   delete g.closed;
   p.hand = p.hand.filter(c => !cards.includes(c));
-  delete p.received;
   g.pile = [...g.pile.slice(-1), { id: p.id, cards, value }];
   if (!p.hand.length) {
     if (flip && !closing) p.counts[13]++;
@@ -209,6 +209,7 @@ function expire(g, now = Date.now()) {
   if (g.phase === "exchange") transfer(g);
   else if (g.phase === "transfer") {
     g.phase = "play";
+    g.receivedUntil = now + 5000;
     for (const p of g.seats) delete p.given;
     g.transfers = [];
   } else {
@@ -265,7 +266,7 @@ function botPlay(g, available) {
 
 function view(g) {
   const { version, round, phase, pile, reversed, skipped, deadline, results, history, saving, saveError } = g;
-  return { version, round, phase, pile, closed: g.closed, reversed, skipped, deadline, results, history, saving, saveError,
+  return { version, round, phase, pile, closed: g.closed, started: g.started, receivedUntil: g.receivedUntil, reversed, skipped, deadline, results, history, saving, saveError,
     turn: phase === "play" ? g.seats[g.turn].id : undefined,
     players: g.seats.map(p => ({ id: p.id, role: p.role, count: p.hand.length, passed: !!p.passed })),
     transfers: g.transfers.map(t => ({ ...t, ready: !!get(g, t.from).given })) };

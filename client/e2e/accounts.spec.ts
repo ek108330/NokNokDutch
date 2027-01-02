@@ -2195,6 +2195,13 @@ test("les amis se valident sur demande, voient leur présence et peuvent se reti
     await expect(bob.getByRole("button", { name: "Retirer des amis" })).toBeVisible();
     await dialog.getByRole("button", { name: "Fermer les demandes d’amitié" }).click();
     await expect(friend(alice, "BobbyAmis").getByRole("link")).toHaveAccessibleDescription("En ligne");
+    await alice.getByRole("button", { name: "Jeux", exact: true }).click();
+    await alice.locator('button[data-game="card7"]').click();
+    await expect(alice.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#04152b");
+    await expect(friend(alice, "BobbyAmis")).toHaveCSS("background-color", "rgb(38, 91, 65)");
+    await alice.screenshot({ path: testInfo.outputPath("card7-amis.png") });
+    await alice.getByRole("button", { name: "Jeux", exact: true }).click();
+    await alice.locator('button[data-game="dutch"]').click();
     const secondBob = await bob.context().newPage();
     await secondBob.goto("/");
     await expect(friend(secondBob, "AliceAmis").getByRole("link")).toHaveAccessibleDescription("En ligne");

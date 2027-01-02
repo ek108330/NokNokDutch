@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import type { HubPreview as Preview } from "../../../shared/hubTypes";
 import { hubStatusLabels } from "../config/gameConfig";
 import { VARIANT_LABELS } from "../game/variants";
+import { presidentLabels } from "../../../shared/president";
 import HubName from "./HubName";
 import { hubPlayerName, usePersonalTheme } from "../config/personalTheme";
 import { BotDifficultyBadge } from "./BotDifficultyBadge";
@@ -23,8 +24,8 @@ export default function HubPreview({ hub, canJoin, onClose, onJoin }: Props) {
       <p>{hubStatusLabels[hub.status]} · {hub.players.length}/{hub.maxPlayers} joueurs{hub.isUnranked && " · Non classé"}</p>
       <p>{hub.endThreshold === null ? "Partie sans limite de points" : `Fin de partie à ${hub.endThreshold} points`}</p>
       {hub.gameId === "card7" ? <p>Card7 · {hub.seconds} s</p> : <div className="variant-grid preview-variants" role="group" aria-label="Variantes">
-        {Object.entries(VARIANT_LABELS).map(([key, label]) => {
-          const active = hub.variants[key as keyof Preview["variants"]];
+        {Object.entries(hub.presidentOptions ? presidentLabels : VARIANT_LABELS).map(([key, label]) => {
+          const active = hub.presidentOptions ? hub.presidentOptions[key as keyof typeof presidentLabels] : hub.variants[key as keyof Preview["variants"]];
           return <span key={key} data-active={active}>
             {label}<span className="sr-only">{active ? ", activée" : ", désactivée"}</span>
           </span>;

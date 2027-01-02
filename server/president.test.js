@@ -1,8 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { table, deal, act, expire, view, choices, botGift } = require("./presidentGame");
-const { allowed } = require("./president");
-const { legal, rank, ordered } = require("../shared/president.ts");
+const { legal, rank, ordered, moves } = require("../shared/president.ts");
 const players = n => Array.from({ length: n }, (_, i) => ({ id: "" + i, pseudo: "J" + i }));
 function start(...hands) {
   const g = table();
@@ -16,9 +15,19 @@ function play(g, cards, value = rank(cards[0])) {
 function pass(g) {
   assert.ok(act(g, g.seats[g.turn].id, { type: "pass" }, 3));
 }
-test("Président réservé au compte Kevin, même sans ce pseudo", () => {
-  assert.ok(allowed({ handle: "Kevin", name: "Moi" }));
-  for (const a of [null, {}, { name: "Kevin", handle: "TestPC" }]) assert.ok(!allowed(a));
+test("Président public, invités, accès privé et amis suivent les règles communes", () => {
+  const { createHub, getHub, getAllHubs, joinHub, updateHubSettings, deleteHub } = require("./hubManager");
+  const { hub: { id } } = createHub("host", "Alice", "a", true, undefined, undefined, {gameId:"president"});
+  try {
+    assert.ok(getAllHubs().some(h => h.id === id && !h.isPrivate));
+    assert.ok(joinHub(id, "guest", "Invité"));
+    assert.ok(!updateHubSettings("guest", {isPrivate:true}));
+    assert.ok(updateHubSettings("host", {isPrivate:true}).isPrivate);
+    assert.ok(!joinHub(id, "other", "Bob", "b"));
+    assert.ok(updateHubSettings("host", {isPrivate:false, isFriendsOnly:true}).isFriendsOnly);
+    assert.ok(!joinHub(id, "other", "Bob", "b"));
+    assert.ok(joinHub(id, "other", "Bob", "b", undefined, undefined, false, undefined, getHub(id).hostId));
+  } finally { deleteHub(getHub(id)); }
 });
 test("distribution égale, reliquat secret, main privée, sélection sans doublons", () => {
   for (let n = 2; n <= 6; n++) for (const doubleDeck of [true,false]) for (const jokers of [true,false]) {
@@ -81,8 +90,12 @@ test("dernier pénalisé classé dernier et barème à six", () => {
   assert.ok(act(g,"2",{type:"give",cards:own},10));
   assert.ok(!high.received);
   expire(g,30005);
+  assert.equal(g.deadline,33605);
+  assert.equal(g.phase,"transfer");
   assert.deepEqual(high.received,best);
   assert.deepEqual(low.received,own);
+  assert.ok(expire(g,33605));
+  assert.equal(view(g).receivedUntil,38605);
   assert.ok(g.seats.every(s => s.hand.length === 8));
 });
 test("passage automatique à 3 s, ouverture au plus faible, inactivité décroissante", () => {
@@ -210,5 +223,42 @@ test("refus des actions périmées, aucun secret sur la vue publique et déplace
     assert.equal(hands.get(player.id).cards.length,25);
     assert.deepEqual(hub.president.pile[0].cards,[card]);
     assert.ok(!JSON.stringify(hub).includes('"hand"'));
+  } finally { api.drop(hub); }
+});
+
+test("les deux bénéficiaires valident la même version sans révéler les cartes en transit", async () => {
+  const { presidentTables } = require("./president");
+  const hub = { id:"hub4", gameId:"president", gameNumber:1, presidentOptions:{ exchanges:true },
+    players:players(4).map(p=>({...p,connected:true})) };
+  const hands = new Map();
+  const api = presidentTables(()=>hub,()=>api.refresh(hub),(p,data)=>hands.set(p.id,data),async()=>{});
+  function send(id, choice, version = hub.president.version) {
+    const player = hub.players.find(p=>p.id === id);
+    api.action({hub, player}, {hubId:hub.id, gameNumber:1, version, choice});
+  }
+  api.begin(hub);
+  try {
+    for (let i=0; i<300 && hub.president.phase === "play"; i++) {
+      const { turn, pile, reversed, skipped } = hub.president;
+      const move = moves(hands.get(turn).cards, pile.at(-1), reversed, skipped)[0];
+      send(turn, move ? {type:"play", ...move} : {type:"pass"});
+    }
+    assert.equal(hub.president.phase,"results");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(hub.president.saving, false);
+    api.begin(hub);
+    const { transfers, version } = hub.president;
+    const donors = transfers.filter(t=>!t.ready);
+    assert.equal(donors.length,2);
+    for (const {from, count} of donors) {
+      send(from, {type:"give", cards:hands.get(from).cards.slice(-count)}, version);
+    }
+    assert.equal(hub.president.phase,"transfer");
+    assert.equal(hub.president.deadline - hub.president.started,3600);
+    for (const {from,count} of transfers) {
+      assert.equal(hands.get(from).received,undefined);
+      assert.equal(hands.get(from).cards.length,13-count);
+      assert.equal(hands.get(from).given.length,count);
+    }
   } finally { api.drop(hub); }
 });

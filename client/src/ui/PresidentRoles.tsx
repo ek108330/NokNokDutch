@@ -7,10 +7,10 @@ const art = {
   poo: <><path d="M5 21C0 21-.5 15 4 14Q2 10 7 9 5 6 10 5 13 4 11 1 19 3 17 9 21 9 20 14C25 15 24 21 19 21Z" fill="#955434" stroke="#542813" strokeWidth="1.2"/><path d="M3 17Q4 19 10 19H21Q20 21 17 21H6Z" fill="#643518"/><path d="M8 8Q11 7 14 7" stroke="#ca8959" strokeWidth="1.6" strokeLinecap="round"/><g fill="#fff"><ellipse cx="8.5" cy="12" rx="2.55" ry="3"/><ellipse cx="15.5" cy="12" rx="2.55" ry="3"/></g><g fill="#251414"><circle cx="9" cy="12.2" r="1.25"/><circle cx="15" cy="12.2" r="1.25"/></g><path d="M8 16Q12 21 16 16Z" fill="white"/></>,
 };
 
-export function PresidentRole({ role }: { role: number }) {
+export function PresidentRole({ role, iconOnly }: { role: number; iconOnly?: boolean }) {
   const marks = [[art.crown, art.sash], [art.sash], [art.swiss], [art.poo], [art.poo, art.poo]][role];
-  return <span className="pr-role"><span aria-hidden="true">{marks.map((mark, i) =>
-    <svg key={i} viewBox="0 0 24 24">{mark}</svg>)}</span>{titles[role]}</span>;
+  return <span className="pr-role" role={iconOnly ? "img" : undefined} aria-label={iconOnly ? titles[role] : undefined} title={titles[role]}><span aria-hidden="true">{marks.map((mark, i) =>
+    <svg key={i} viewBox="0 0 24 24">{mark}</svg>)}</span>{!iconOnly && titles[role]}</span>;
 }
 
 export function ResultsList({ rows, me }: { rows: Result[]; me: string }) {

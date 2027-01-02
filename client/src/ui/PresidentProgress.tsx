@@ -33,43 +33,26 @@ const percent = (n: number, total: number) => (total ? n / total : 0).toLocaleSt
 const labels = ["Révolutions déclenchées", "Contre-révolutions", "Sauts provoqués", "Sauts contrés", "Séries clôturées avec un 2"];
 const pages: Record<string,string> = { "/president/session":"Bilan de session", "/recompenses":"Médailles", "/mes-stats":"Mes stats", "/joueurs":"Classement", "/mes-parties":"Mes parties" };
 
-export function PresidentUnlock({ round, me }: { round: number; me: string }) {
-  const [unlocked, setUnlocked] = useState<string[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    request<PresidentProfile>("/president/profile", {signal:controller.signal}).then(profile => {
-      if (profile.recent[0]?.number !== round || profile.recent[0]?.me !== me) return;
-      setUnlocked(medals.flatMap(([,name,,steps],i) => steps.flatMap((step,tier) =>
-        profile.counts[i] >= step && profile.counts[i] - profile.lastCounts[i] < step
-          ? [name + " · " + levels[tier].name + " · " + step] : [])));
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [round, me]);
-  return unlocked.length > 0 && <details className="pr-medal">
-    <summary>🏅 {unlocked.length === 1 ? unlocked[0] : unlocked.length + " médailles débloquées"}</summary>
-    {unlocked.map(item => <p key={item}>{item}</p>)}
-  </details>;
-}
-
 function Session({ data, navigate }: { data: PresidentProfile; navigate: (url:string) => void }) {
   const count = data.counts[5];
+  const unlocked = medals.flatMap(([,name,,steps],i) => steps.flatMap((step,tier) =>
+    data.priorCounts[i] < step && data.priorCounts[i] + data.counts[i] >= step
+      ? [name + " · " + levels[tier].name + " · " + step] : []));
   return <><section className="pr-paper">
     <h2>Résultats depuis ta connexion</h2>
     <div className="pr-metric">Parties gagnées<strong>{data.victories} sur {data.games}</strong></div>
     <div className="pr-metric">Manches gagnées<strong>{data.counts[0]} sur {count} · {percent(data.counts[0],count)}</strong></div>
     <div className="pr-metric">Points cumulés<strong>{data.points}</strong></div>
-    <div className="pr-metric">Meilleure manche<strong>{data.bestScore} pts</strong></div>
   </section>
-  <section className="pr-paper"><h2>Stratégie</h2>
-    {labels.map((label,i) => <div className="pr-metric" key={label}>{label}<strong>{data.counts[i+6]}</strong></div>)}
-    <div className="pr-metric">Fins de manche pénalisées<strong>{data.penalties}</strong></div>
+  <section className="pr-paper"><h2>Résultats</h2>
+    {data.counts.slice(0,5).map((value, role) => <div key={role} className="pr-metric pr-position">
+      <PresidentRole role={role}/><strong>{value}</strong><span>{count ? Math.round(value * 100 / count) : 0} %</span>
+    </div>)}
   </section>
-  <section className="pr-paper"><h2>Records de la session</h2>
-    <div className="pr-metric">Victoires consécutives<strong>{data.mostWins}</strong></div>
-    <div className="pr-metric">Manches de suite sans finir dernier<strong>{data.mostSafe}</strong></div>
-  </section>
-  <Rivals rivals={data.rivals}/>
-  <button className="pr-link" onClick={() => navigate("/mes-parties")}>Bilan de la table ›</button></>;
+  {!!unlocked.length && <section className="pr-medal"><h2>🏅 Médailles débloquées</h2>
+    {unlocked.map(item => <p key={item}>{item}</p>)}
+  </section>}
+  <button className="pr-home" onClick={() => navigate("/")}>Accueil</button></>;
 }
 
 function History({ recent }: Pick<PresidentProfile,"recent">) {
@@ -137,6 +120,11 @@ function Stats({ data, account, navigate }: { data: PresidentProfile; account: A
       <div className="pr-metric">Fins de manche pénalisées<strong>{data.penalties}</strong></div>
       <div className="pr-metric">Séries remportées<strong>{data.series}</strong></div>
       <div className="pr-metric">Record de présidences à 4 et plus<strong>{data.best}</strong></div>
+    </section>
+    <section className="pr-paper"><h2>Records</h2>
+      <div className="pr-metric">Meilleure manche<strong>{data.bestScore} pts</strong></div>
+      <div className="pr-metric">Victoires consécutives<strong>{data.mostWins}</strong></div>
+      <div className="pr-metric">Manches de suite sans finir dernier<strong>{data.mostSafe}</strong></div>
     </section>
     <button className="pr-link" onClick={() => navigate("/recompenses")}>Mes médailles · {unlocked} / 105 ›</button>
     <button className="pr-link" onClick={() => navigate("/mes-parties")}>Historique des parties ›</button>
